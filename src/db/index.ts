@@ -7,7 +7,9 @@ import * as schema from "./schema";
 import { appDbUrl, isSupabaseUrl } from "./url";
 
 const url = appDbUrl() ?? "";
-// Supabase: conexión cifrada y, con su pooler en modo transacción, sin sentencias preparadas.
+// Supabase: conexión cifrada y, con su pooler en modo transacción (Supavisor), sin sentencias preparadas
+// y una sola consulta a la vez por conexión: con varias seguidas en la misma conexión («pipelining»),
+// el pooler deja de responder y la página se queda en «Cargando…» (comprobado con la base de datos publicada).
 const supabase = isSupabaseUrl(url);
 const onVercel = !!process.env.VERCEL_REGION; // solo en las funciones publicadas (no al construir ni en local)
 const IDLE_S = 5;
@@ -16,7 +18,7 @@ const globalForDb = globalThis as unknown as { pg?: ReturnType<typeof postgres> 
 const client = globalForDb.pg ?? postgres(url, {
   max: onVercel ? 3 : 5,
   connect_timeout: 15,
-  ...(supabase ? { ssl: "require" as const, prepare: false } : {}),
+  ...(supabase ? { ssl: "require" as const, prepare: false, max_pipeline: 1 } : {}),
   // Publicada: las conexiones sin uso se cierran a los pocos segundos (ver keepAliveUntilIdle)
   ...(onVercel ? { idle_timeout: IDLE_S, max_lifetime: 10 * 60 } : supabase ? { idle_timeout: 20 } : {}),
 });
