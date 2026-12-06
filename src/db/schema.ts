@@ -1,5 +1,5 @@
 import {
-  pgTable, uuid, text, integer, boolean, date, timestamp, pgEnum, unique, numeric, index,
+  pgTable, uuid, text, integer, boolean, date, timestamp, pgEnum, unique, numeric, index, jsonb,
 } from "drizzle-orm/pg-core";
 
 /**
@@ -20,7 +20,20 @@ export const preferences = pgTable("preferences", {
   dayStartMin: integer("day_start_min").notNull().default(7 * 60),
   dayEndMin: integer("day_end_min").notNull().default(25 * 60), // 01:00 del día siguiente
   slotMinutes: integer("slot_minutes").notNull().default(30),
+  /** Descanso mínimo entre actividades al planificar */
+  breakMin: integer("break_min").notNull().default(15),
+  /** Máximo de tiempo planificado automáticamente por día */
+  maxPlannedMinPerDay: integer("max_planned_min_per_day").notNull().default(240),
 });
+
+/** Franjas en las que el usuario está disponible para que el planificador coloque actividades. */
+export const availability = pgTable("availability", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  weekday: integer("weekday").notNull(), // 0 = lunes … 6 = domingo
+  startMin: integer("start_min").notNull(),
+  endMin: integer("end_min").notNull(),
+}, (t) => [index().on(t.userId)]);
 
 export const categories = pgTable("categories", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -46,7 +59,7 @@ export const recurringSeries = pgTable("recurring_series", {
   title: text("title").notNull(),
   categoryId: uuid("category_id").notNull().references(() => categories.id),
   subjectId: uuid("subject_id").references(() => subjects.id, { onDelete: "set null" }),
-  weekday: integer("weekday").notNull(), // 0 = lunes … 6 = domingo
+  weekdays: integer("weekdays").array().notNull(), // días de repetición (0 = lunes … 6 = domingo)
   startMin: integer("start_min").notNull(),
   durationMin: integer("duration_min").notNull(),
   startsOn: date("starts_on").notNull(),
@@ -76,6 +89,7 @@ export const seriesCompletions = pgTable("series_completions", {
 }, (t) => [unique().on(t.seriesId, t.originalDate)]);
 
 export const activityKind = pgEnum("activity_kind", ["puntual", "planificable"]);
+export const priority = pgEnum("priority", ["alta", "media", "baja"]);
 
 export const activities = pgTable("activities", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -87,12 +101,17 @@ export const activities = pgTable("activities", {
   date: date("date"), // null = planificable aún sin colocar
   startMin: integer("start_min"),
   durationMin: integer("duration_min").notNull().default(60),
+  /** Día completo (viajes, festivos). Con endDate puede durar varios días. */
+  allDay: boolean("all_day").notNull().default(false),
+  endDate: date("end_date"),
+  priority: priority("priority").notNull().default("media"),
+  /** Fecha límite (incluida) para colocar una actividad planificable */
+  dueDate: date("due_date"),
   done: boolean("done").notNull().default(false),
   notes: text("notes"),
   isDemo: boolean("is_demo").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index().on(t.userId, t.date)]);
-
-export const priority = pgEnum("priority", ["alta", "media", "baja"]);
 
 export const tasks = pgTable("tasks", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -122,3 +141,17 @@ export const goals = pgTable("goals", {
   done: boolean("done").notNull().default(false),
   isDemo: boolean("is_demo").notNull().default(false),
 });
+
+/**
+ * Registro de cambios: guarda cómo estaban las filas antes de cada cambio para poder deshacerlo.
+ * Lo usan la interfaz y, en la Fase 6, el asistente de IA.
+ */
+export const changeLog = pgTable("change_log", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  summary: text("summary").notNull(),
+  source: text("source").notNull().default("usuario"),
+  entries: jsonb("entries").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  undoneAt: timestamp("undone_at", { withTimezone: true }),
+}, (t) => [index().on(t.userId, t.createdAt)]);

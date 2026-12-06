@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { expandOccurrences, layoutLanes, type SeriesRule, type OneOff } from "./occurrences";
+import { expandAllDay, expandOccurrences, layoutLanes, type SeriesRule, type OneOff } from "./occurrences";
 import { addDays, formatMinutes, startOfWeek, weekday, isISODate } from "./dates";
 
 const rule = (p: Partial<SeriesRule>): SeriesRule => ({
-  id: "s1", title: "Matemáticas", categoryId: "c", subjectId: null, weekday: 0, startMin: 510,
+  id: "s1", title: "Matemáticas", categoryId: "c", subjectId: null, weekdays: [0], startMin: 510,
   durationMin: 60, startsOn: "2026-09-14", endsOn: "2027-06-18", locked: true, ...p,
 });
 const act = (p: Partial<OneOff>): OneOff => ({
@@ -47,6 +47,25 @@ describe("series recurrentes", () => {
       { seriesId: "s1", originalDate: "2026-12-14", kind: "modify", newDate: null, newStartMin: 600, newDurationMin: null, newTitle: null, reason: null },
     ], [], new Set());
     expect(occ.map((o) => o.startMin)).toEqual([510, 600]);
+  });
+});
+
+describe("series en varios días y movimientos", () => {
+  it("una serie puede repetirse varios días de la semana", () => {
+    const occ = expandOccurrences("2026-12-07", "2026-12-13", [rule({ weekdays: [1, 3] })], [], [], new Set());
+    expect(occ.map((o) => o.date)).toEqual(["2026-12-08", "2026-12-10"]);
+  });
+  it("una ocurrencia movida a la semana siguiente aparece allí y no en su semana original", () => {
+    const moved = [{ seriesId: "s1", originalDate: "2026-12-07", kind: "modify" as const, newDate: "2026-12-15", newStartMin: null, newDurationMin: null, newTitle: null, reason: null }];
+    const w1 = expandOccurrences("2026-12-07", "2026-12-13", [rule({})], moved, [], new Set());
+    const w2 = expandOccurrences("2026-12-14", "2026-12-20", [rule({})], moved, [], new Set());
+    expect(w1).toHaveLength(0);
+    expect(w2.map((o) => [o.date, o.originalDate])).toEqual([["2026-12-14", "2026-12-14"], ["2026-12-15", "2026-12-07"]]);
+  });
+  it("las actividades de día completo no ocupan horas ni generan conflictos", () => {
+    const trip = act({ id: "v", allDay: true, date: "2026-12-11", endDate: "2026-12-13", startMin: null });
+    expect(expandOccurrences("2026-12-07", "2026-12-13", [], [], [trip], new Set())).toHaveLength(0);
+    expect(expandAllDay("2026-12-12", "2026-12-12", [trip])).toHaveLength(1);
   });
 });
 

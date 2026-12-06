@@ -3,7 +3,7 @@ import { addDays, weekday } from "./dates";
 /** Datos mínimos que necesita el motor (independiente de la base de datos, para poder probarlo). */
 export type SeriesRule = {
   id: string; title: string; categoryId: string; subjectId: string | null;
-  weekday: number; startMin: number; durationMin: number;
+  weekdays: number[]; startMin: number; durationMin: number;
   startsOn: string; endsOn: string | null; locked: boolean;
 };
 export type SeriesException = {
@@ -14,8 +14,9 @@ export type SeriesException = {
 export type OneOff = {
   id: string; title: string; categoryId: string; subjectId: string | null;
   kind: "puntual" | "planificable"; date: string | null; startMin: number | null;
-  durationMin: number; done: boolean;
+  durationMin: number; done: boolean; allDay?: boolean; endDate?: string | null;
 };
+export type AllDayItem = { id: string; title: string; categoryId: string; date: string; endDate: string };
 export type Occurrence = {
   key: string; // "serie@fecha-original" o id de la actividad
   source: "series" | "activity";
@@ -26,30 +27,46 @@ export type Occurrence = {
   conflictWith: string[];
 };
 
-/** Calcula las ocurrencias entre dos fechas (incluidas). */
+/** ¿Tiene la serie una ocurrencia en esta fecha (antes de aplicar excepciones)? */
+export function seriesOccursOn(s: Pick<SeriesRule, "weekdays" | "startsOn" | "endsOn">, date: string): boolean {
+  return s.weekdays.includes(weekday(date)) && date >= s.startsOn && (!s.endsOn || date <= s.endsOn);
+}
+
+/**
+ * Calcula las ocurrencias con hora entre dos fechas (incluidas).
+ * Una ocurrencia movida a otro día aparece en su fecha nueva, aunque su fecha original quede fuera del rango.
+ */
 export function expandOccurrences(
   from: string, to: string, series: SeriesRule[], exceptions: SeriesException[],
   activities: OneOff[], completions: Set<string>,
 ): Occurrence[] {
   const exc = new Map(exceptions.map((e) => [`${e.seriesId}@${e.originalDate}`, e]));
+  const byId = new Map(series.map((s) => [s.id, s]));
   const out: Occurrence[] = [];
+  const build = (s: SeriesRule, date: string): Occurrence => {
+    const key = `${s.id}@${date}`;
+    const e = exc.get(key);
+    return {
+      key, source: "series", seriesId: s.id, title: e?.newTitle ?? s.title, categoryId: s.categoryId,
+      subjectId: s.subjectId, kind: "recurrente", date: e?.newDate ?? date, originalDate: date,
+      startMin: e?.newStartMin ?? s.startMin, durationMin: e?.newDurationMin ?? s.durationMin,
+      locked: s.locked, done: completions.has(key), cancelled: e?.kind === "cancel",
+      cancelReason: e?.kind === "cancel" ? e.reason : null, conflictWith: [],
+    };
+  };
   for (let date = from; date <= to; date = addDays(date, 1)) {
-    const wd = weekday(date);
-    for (const s of series) {
-      if (s.weekday !== wd || date < s.startsOn || (s.endsOn && date > s.endsOn)) continue;
-      const key = `${s.id}@${date}`;
-      const e = exc.get(key);
-      out.push({
-        key, source: "series", seriesId: s.id, title: e?.newTitle ?? s.title, categoryId: s.categoryId,
-        subjectId: s.subjectId, kind: "recurrente", date: e?.newDate ?? date, originalDate: date,
-        startMin: e?.newStartMin ?? s.startMin, durationMin: e?.newDurationMin ?? s.durationMin,
-        locked: s.locked, done: completions.has(key), cancelled: e?.kind === "cancel",
-        cancelReason: e?.kind === "cancel" ? e.reason : null, conflictWith: [],
-      });
-    }
+    for (const s of series) if (seriesOccursOn(s, date)) out.push(build(s, date));
   }
+  // Ocurrencias de fuera del rango que se han movido dentro
+  for (const e of exceptions) {
+    if (e.kind !== "modify" || !e.newDate || e.newDate < from || e.newDate > to) continue;
+    if (e.originalDate >= from && e.originalDate <= to) continue;
+    const s = byId.get(e.seriesId);
+    if (s && seriesOccursOn(s, e.originalDate)) out.push(build(s, e.originalDate));
+  }
+  for (let i = out.length - 1; i >= 0; i--) if (out[i].date < from || out[i].date > to) out.splice(i, 1);
   for (const a of activities) {
-    if (!a.date || a.startMin == null || a.date < from || a.date > to) continue;
+    if (a.allDay || !a.date || a.startMin == null || a.date < from || a.date > to) continue;
     out.push({
       key: a.id, source: "activity", seriesId: null, title: a.title, categoryId: a.categoryId,
       subjectId: a.subjectId, kind: a.kind, date: a.date, originalDate: a.date, startMin: a.startMin,
@@ -96,4 +113,11 @@ export function layoutLanes(day: Occurrence[]): Map<string, { lane: number; lane
   if (cluster.length) flush();
   for (const o of day) if (o.cancelled) res.set(o.key, { lane: 0, lanes: 1 });
   return res;
+}
+
+/** Actividades de día completo (viajes, festivos) que tocan el rango. */
+export function expandAllDay(from: string, to: string, activities: OneOff[]): AllDayItem[] {
+  return activities
+    .filter((a) => a.allDay && a.date && a.date <= to && (a.endDate ?? a.date) >= from)
+    .map((a) => ({ id: a.id, title: a.title, categoryId: a.categoryId, date: a.date!, endDate: a.endDate ?? a.date! }));
 }

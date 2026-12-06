@@ -1,10 +1,10 @@
 import "server-only";
-import { and, asc, eq, gte, lte, inArray, desc } from "drizzle-orm";
+import { and, asc, eq, gte, lte, inArray, desc, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { DEFAULT_CATEGORIES } from "./defaults";
-import { expandOccurrences } from "./occurrences";
+import { DEFAULT_AVAILABILITY, DEFAULT_CATEGORIES } from "./defaults";
+import { expandAllDay, expandOccurrences } from "./occurrences";
 
-const { users, preferences, categories, subjects, recurringSeries, seriesExceptions, seriesCompletions, activities, tasks } = schema;
+const { users, preferences, availability, categories, subjects, recurringSeries, seriesExceptions, seriesCompletions, activities, tasks } = schema;
 
 /**
  * Usuario actual. Mientras no haya inicio de sesión (se añade al desplegar con Supabase),
@@ -17,6 +17,7 @@ export async function getUserId(): Promise<string> {
     const [u] = await tx.insert(users).values({}).returning({ id: users.id });
     await tx.insert(preferences).values({ userId: u.id });
     await tx.insert(categories).values(DEFAULT_CATEGORIES.map((c, i) => ({ ...c, userId: u.id, sortOrder: i })));
+    await tx.insert(availability).values(DEFAULT_AVAILABILITY.map((a) => ({ ...a, userId: u.id })));
     return u.id;
   });
 }
@@ -47,6 +48,32 @@ export async function getOccurrences(userId: string, from: string, to: string) {
     db.select().from(activities).where(and(eq(activities.userId, userId), gte(activities.date, from), lte(activities.date, to))),
   ]);
   return expandOccurrences(from, to, series, exc, acts, new Set(comp.map((c) => `${c.seriesId}@${c.originalDate}`)));
+}
+
+/** Días completos (viajes, festivos) que tocan el rango, aunque empiecen antes. */
+export async function getAllDay(userId: string, from: string, to: string) {
+  const rows = await db.select().from(activities).where(and(
+    eq(activities.userId, userId), eq(activities.allDay, true), lte(activities.date, to),
+    sql`coalesce(${activities.endDate}, ${activities.date}) >= ${from}`,
+  ));
+  return expandAllDay(from, to, rows);
+}
+
+/** Actividades planificables que aún no tienen día ni hora («Por planificar»). */
+export async function getBacklog(userId: string) {
+  return db.select().from(activities).where(and(
+    eq(activities.userId, userId), eq(activities.kind, "planificable"), isNull(activities.date), eq(activities.done, false),
+  )).orderBy(asc(activities.dueDate), asc(activities.createdAt));
+}
+
+export async function getAvailability(userId: string) {
+  return db.select().from(availability).where(eq(availability.userId, userId)).orderBy(asc(availability.weekday), asc(availability.startMin));
+}
+
+/** Tareas visibles en un rango: con fecha límite dentro o ligadas a actividades del rango. */
+export async function getTasksForActivities(userId: string, activityIds: string[]) {
+  if (!activityIds.length) return [];
+  return db.select().from(tasks).where(and(eq(tasks.userId, userId), inArray(tasks.activityId, activityIds))).orderBy(asc(tasks.done), asc(tasks.createdAt));
 }
 
 export async function countDemo(userId: string) {

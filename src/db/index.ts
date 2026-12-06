@@ -9,3 +9,6 @@ if (process.env.NODE_ENV !== "production") globalForDb.pg = client;
 
 export const db = drizzle(client, { schema });
 export { schema };
+
+/** Cierra las conexiones (pruebas y scripts). */
+export const closeDb = () => client.end();

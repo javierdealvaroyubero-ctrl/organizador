@@ -7,7 +7,14 @@ export const DEFAULT_CATEGORIES = [
   { key: "viaje", name: "Viaje", color: "#06B6D4" },
   { key: "cita", name: "Cita", color: "#EC4899" },
   { key: "personal", name: "Personal", color: "#64748B" },
+  { key: "festivo", name: "Festivo", color: "#9CA3AF" },
 ] as const;
+
+/** Disponibilidad inicial para el planificador: tardes entre semana y mañana + tarde el fin de semana. */
+export const DEFAULT_AVAILABILITY = [
+  ...[0, 1, 2, 3, 4].map((weekday) => ({ weekday, startMin: 16 * 60, endMin: 21 * 60 + 30 })),
+  ...[5, 6].flatMap((weekday) => [{ weekday, startMin: 10 * 60, endMin: 13 * 60 + 30 }, { weekday, startMin: 16 * 60, endMin: 21 * 60 }]),
+];
 
 /** Mezcla un color con blanco o negro (para fondos suaves y texto legible). */
 export function mix(hex: string, to: "#ffffff" | "#000000", t: number): string {

@@ -8,6 +8,27 @@
       "when": 1796567791712,
       "tag": "0000_inicial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796569510187,
+      "tag": "0001_fase2_paso1",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796569520450,
+      "tag": "0002_fase2_paso2",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796569802878,
+      "tag": "0003_fase2_festivo",
+      "breakpoints": true
     }
   ]
 }

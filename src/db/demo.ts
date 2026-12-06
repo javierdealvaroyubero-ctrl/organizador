@@ -32,15 +32,14 @@ export async function loadDemoData(userId: string, today: string) {
     ];
     const slots = [510, 570, 630, 720, 780];
     const classRows = timetable.flatMap((day, wd) => day.map((name, i) => ({
-      userId, title: name, categoryId: cat("colegio"), subjectId: sid(name), weekday: wd, startMin: slots[i],
+      userId, title: name, categoryId: cat("colegio"), subjectId: sid(name), weekdays: [wd], startMin: slots[i],
       durationMin: 60, locked: true, isDemo: true, ...schoolYear,
     })));
     const other = [
-      { title: "Gimnasio · Torso A", weekday: 0, startMin: 1080, durationMin: 90 },
-      { title: "Entreno de fútbol", weekday: 1, startMin: 1170, durationMin: 90 },
-      { title: "Gimnasio · Pierna", weekday: 2, startMin: 1080, durationMin: 90 },
-      { title: "Entreno de fútbol", weekday: 3, startMin: 1170, durationMin: 90 },
-      { title: "Gimnasio · Torso B", weekday: 4, startMin: 1080, durationMin: 75 },
+      { title: "Gimnasio · Torso A", weekdays: [0], startMin: 1080, durationMin: 90 },
+      { title: "Entreno de fútbol", weekdays: [1, 3], startMin: 1170, durationMin: 90 },
+      { title: "Gimnasio · Pierna", weekdays: [2], startMin: 1080, durationMin: 90 },
+      { title: "Gimnasio · Torso B", weekdays: [4], startMin: 1080, durationMin: 75 },
     ].map((r) => ({ ...r, userId, categoryId: cat("entreno"), subjectId: null, locked: false, isDemo: true, startsOn: "2026-09-14", endsOn: null }));
     const series = await tx.insert(recurringSeries).values([...classRows, ...other]).returning();
 
@@ -59,8 +58,19 @@ export async function loadDemoData(userId: string, today: string) {
     }))).returning();
 
     // El examen sustituye a la clase de Historia del viernes: excepción solo para ese día.
-    const histFri = series.find((s) => s.weekday === 4 && s.title === "Historia")!;
+    const histFri = series.find((s) => s.weekdays.includes(4) && s.title === "Historia")!;
     await tx.insert(seriesExceptions).values({ seriesId: histFri.id, originalDate: d(4), kind: "cancel", reason: "Hay examen de Historia a esa hora." });
+
+    // Viaje de varios días (día completo) el fin de semana siguiente: el planificador no usa esos días.
+    // Y tareas de estudio aún sin colocar («Por planificar»), con fecha límite y prioridad.
+    const t = (i: number) => addDays(today, i);
+    await tx.insert(activities).values([
+      { title: "Viaje a Valencia", categoryId: cat("viaje"), kind: "puntual" as const, date: d(12), endDate: d(13), allDay: true },
+      { title: "Historia · Esquemas del tema 6", categoryId: cat("estudio"), subjectId: sid("Historia"), kind: "planificable" as const, durationMin: 60, priority: "alta" as const, dueDate: t(4) },
+      { title: "Física · Problemas de cinemática", categoryId: cat("estudio"), subjectId: sid("Física y Química"), kind: "planificable" as const, durationMin: 90, priority: "media" as const, dueDate: t(6) },
+      { title: "Lengua · Comentario de texto", categoryId: cat("tarea"), subjectId: sid("Lengua"), kind: "planificable" as const, durationMin: 60, priority: "media" as const, dueDate: t(5) },
+      { title: "Inglés · Redacción", categoryId: cat("tarea"), subjectId: sid("Inglés"), kind: "planificable" as const, durationMin: 45, priority: "baja" as const, dueDate: null },
+    ].map((a) => ({ ...a, userId, isDemo: true })));
 
     await tx.insert(tasks).values([
       { title: "Repasar fórmulas de trigonometría", priority: "alta" as const },
