@@ -11,6 +11,8 @@ import {
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
+  /** Cuenta de inicio de sesión (Supabase Auth). Vacío en local, donde no hay inicio de sesión. */
+  authId: uuid("auth_id").unique(),
   name: text("name").notNull().default(""),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

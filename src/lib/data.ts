@@ -1,25 +1,53 @@
 import "server-only";
-import { and, asc, eq, gte, lte, inArray, desc, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lte, inArray, desc, isNotNull, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { DEFAULT_AVAILABILITY, DEFAULT_CATEGORIES } from "./defaults";
 import { expandAllDay, expandOccurrences } from "./occurrences";
 
 const { users, preferences, availability, categories, subjects, recurringSeries, seriesExceptions, seriesCompletions, activities, tasks } = schema;
 
-/**
- * Usuario actual. Mientras no haya inicio de sesión (se añade al desplegar con Supabase),
- * la aplicación usa un único usuario que se crea automáticamente la primera vez.
- */
-export async function getUserId(): Promise<string> {
-  const existing = await db.select({ id: users.id }).from(users).orderBy(asc(users.createdAt)).limit(1);
-  if (existing[0]) return existing[0].id;
+async function createUser(authId: string | null): Promise<string> {
   return db.transaction(async (tx) => {
-    const [u] = await tx.insert(users).values({}).returning({ id: users.id });
+    const [u] = await tx.insert(users).values({ authId }).returning({ id: users.id });
     await tx.insert(preferences).values({ userId: u.id });
     await tx.insert(categories).values(DEFAULT_CATEGORIES.map((c, i) => ({ ...c, userId: u.id, sortOrder: i })));
     await tx.insert(availability).values(DEFAULT_AVAILABILITY.map((a) => ({ ...a, userId: u.id })));
     return u.id;
   });
+}
+
+/**
+ * Usuario actual.
+ * - En local (sin Supabase): un único usuario que se crea automáticamente la primera vez.
+ * - Publicada: el de la sesión iniciada. La app es de una sola persona: otra cuenta no tiene acceso.
+ */
+export async function getUserId(): Promise<string> {
+  const { authEnabled } = await import("./supabase/config");
+  if (!authEnabled()) {
+    const existing = await db.select({ id: users.id }).from(users).orderBy(asc(users.createdAt)).limit(1);
+    return existing[0]?.id ?? createUser(null);
+  }
+  const { currentAuthUser } = await import("./supabase/server");
+  const { redirect } = await import("next/navigation");
+  const auth = await currentAuthUser();
+  if (!auth) return redirect("/login");
+  const [mine] = await db.select({ id: users.id }).from(users).where(eq(users.authId, auth.id));
+  if (mine) return mine.id;
+  const [owner] = await db.select({ id: users.id }).from(users).where(isNotNull(users.authId)).limit(1);
+  if (owner) throw new Error("Esta cuenta no tiene acceso a la app.");
+  // Primera vez que entra la dueña o el dueño: si ya había datos sin cuenta (de antes del inicio de sesión), pasan a ser suyos.
+  const [legacy] = await db.select({ id: users.id }).from(users).where(isNull(users.authId)).orderBy(asc(users.createdAt)).limit(1);
+  if (legacy) {
+    await db.update(users).set({ authId: auth.id }).where(eq(users.id, legacy.id));
+    return legacy.id;
+  }
+  return createUser(auth.id);
+}
+
+/** Cuántas cuentas de inicio de sesión hay (para saber si falta crear la primera). Solo con Supabase. */
+export async function countAuthAccounts(): Promise<number> {
+  const rows = await db.execute<{ n: number }>(sql`select count(*)::int as n from auth.users`);
+  return Number(rows[0]?.n ?? 0);
 }
 
 export async function getPreferences(userId: string) {

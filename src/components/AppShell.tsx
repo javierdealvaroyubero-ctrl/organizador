@@ -17,6 +17,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const more = NAV.filter((n) => !MOBILE_MAIN.includes(n.href));
   const moreActive = more.some((n) => isActive(pathname, n.href));
+  if (pathname === "/login") return <>{children}</>; // la pantalla de entrada va sin menú
 
   return (
     <div className="flex h-dvh overflow-hidden">

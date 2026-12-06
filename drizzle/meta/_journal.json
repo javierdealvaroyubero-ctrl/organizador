@@ -29,6 +29,20 @@
       "when": 1796569802878,
       "tag": "0003_fase2_festivo",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796574510568,
+      "tag": "0004_fase2_cuenta",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796574511278,
+      "tag": "0005_seguridad_supabase",
+      "breakpoints": true
     }
   ]
 }

@@ -5,5 +5,6 @@ export default defineConfig({
   schema: "./src/db/schema.ts",
   out: "./drizzle",
   dialect: "postgresql",
-  dbCredentials: { url: process.env.DATABASE_URL! },
+  // Publicada: las migraciones usan la conexión directa (DATABASE_URL_MIGRATE); la app, la del pooler.
+  dbCredentials: { url: process.env.DATABASE_URL_MIGRATE ?? process.env.DATABASE_URL! },
 });

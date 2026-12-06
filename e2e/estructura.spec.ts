@@ -55,3 +55,10 @@ test("una tarea vacía muestra un error claro", async ({ page }) => {
   await page.getByRole("button", { name: "Añadir" }).click();
   await expect(page.getByText("Escribe un título para la tarea.")).toBeVisible();
 });
+
+test("en local no hay inicio de sesión: /login lleva a Inicio y la comprobación de salud responde", async ({ page, request }) => {
+  await page.goto("/login");
+  await expect(page).toHaveURL(/\/$/);
+  const r = await request.get("/api/salud");
+  expect(await r.json()).toEqual({ ok: true, inicioDeSesion: false });
+});

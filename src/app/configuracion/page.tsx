@@ -2,12 +2,18 @@ import { countDemo, getAvailability, getCategories, getPreferences, getSubjects,
 import { Page, PageHeader } from "@/components/PageHeader";
 import { ColorList, PlanningForm, PreferencesForm } from "@/components/SettingsForms";
 import { DemoControls } from "@/components/DemoButtons";
+import { authEnabled } from "@/lib/supabase/config";
+import { currentAuthUser } from "@/lib/supabase/server";
+import { signOutAction } from "@/app/login/actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
   const userId = await getUserId();
-  const [prefs, cats, subjects, demo, avail] = await Promise.all([getPreferences(userId), getCategories(userId), getSubjects(userId), countDemo(userId), getAvailability(userId)]);
+  const [prefs, cats, subjects, demo, avail, account] = await Promise.all([
+    getPreferences(userId), getCategories(userId), getSubjects(userId), countDemo(userId), getAvailability(userId),
+    authEnabled() ? currentAuthUser() : null,
+  ]);
   return (
     <Page>
       <PageHeader title="Configuración" />
@@ -23,6 +29,13 @@ export default async function SettingsPage() {
         <p className="text-xs text-muted">La clave de la API se guarda en el servidor, nunca en el navegador. Se configura en la Fase 6.</p>
       </section>
       <section className="card flex flex-col gap-3"><h2 className="text-[15px] font-semibold">Datos</h2><DemoControls count={demo} /></section>
+      {account && (
+        <section className="card flex flex-col gap-3">
+          <h2 className="text-[15px] font-semibold">Cuenta</h2>
+          <p className="text-sm">Has entrado como <strong>{account.email}</strong>.</p>
+          <form action={signOutAction}><button className="btn">Cerrar sesión</button></form>
+        </section>
+      )}
     </Page>
   );
 }

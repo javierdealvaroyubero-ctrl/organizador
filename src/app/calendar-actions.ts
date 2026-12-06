@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { getUserId } from "@/lib/data";
 
@@ -23,6 +24,7 @@ async function guard<T extends { ok: boolean }>(fn: (userId: string) => Promise<
     if (r.ok && refresh) revalidatePath("/", "layout");
     return r;
   } catch (e) {
+    unstable_rethrow(e); // p. ej. la redirección a /login si la sesión ha caducado
     console.error(e);
     return { ok: false, error: "No se ha podido guardar. Inténtalo de nuevo." };
   }
