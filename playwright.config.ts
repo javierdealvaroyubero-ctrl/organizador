@@ -1,0 +1,24 @@
+import { defineConfig, devices } from "@playwright/test";
+
+const TEST_DB = process.env.TEST_DATABASE_URL ?? "postgres://organizador:organizador@localhost:5432/organizador_test";
+const PORT = 3100;
+
+export default defineConfig({
+  testDir: "./e2e",
+  fullyParallel: false,
+  workers: 1,
+  globalSetup: "./e2e/global-setup.ts",
+  use: { baseURL: `http://localhost:${PORT}`, trace: "off", locale: "es-ES", timezoneId: "Europe/Madrid" },
+  projects: [
+    { name: "escritorio", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    { name: "movil", use: { ...devices["Pixel 7"] } },
+  ],
+  webServer: {
+    command: `pnpm build && pnpm start -p ${PORT}`,
+    // Página sin base de datos: el servidor arranca antes de que global-setup reinicie la BD de pruebas.
+    url: `http://localhost:${PORT}/objetivos`,
+    reuseExistingServer: false,
+    timeout: 240_000,
+    env: { DATABASE_URL: TEST_DB },
+  },
+});

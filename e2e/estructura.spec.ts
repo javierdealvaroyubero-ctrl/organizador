@@ -1,0 +1,57 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const SECTIONS = [
+  ["/", "Inicio"], ["/calendario", "Calendario"], ["/objetivos", "Objetivos"], ["/estudios", "Estudios"],
+  ["/entrenamientos", "Entrenamientos"], ["/asistente", "Asistente"], ["/estadisticas", "Estadísticas"], ["/configuracion", "Configuración"],
+] as const;
+
+const isMobile = (page: Page) => (page.viewportSize()?.width ?? 1000) < 768;
+
+async function goTo(page: Page, label: string) {
+  if (!isMobile(page)) return page.getByRole("navigation", { name: "Navegación principal" }).getByRole("link", { name: label }).click();
+  const bottom = page.getByRole("navigation", { name: "Navegación", exact: true });
+  const direct = bottom.getByRole("link", { name: label });
+  if (await direct.count()) return direct.click();
+  await bottom.getByRole("button", { name: "Más" }).click();
+  await page.getByRole("dialog", { name: "Más apartados" }).getByRole("link", { name: label }).click();
+}
+
+test("se puede llegar a los 8 apartados desde la navegación", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  for (const [path, label] of SECTIONS) {
+    await goTo(page, label);
+    await expect(page).toHaveURL(new RegExp(`${path === "/" ? "/$" : path}`));
+    if (path !== "/" && path !== "/calendario") await expect(page.getByRole("heading", { level: 1, name: label })).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+});
+
+test("el asistente se abre desde cualquier pantalla", async ({ page }) => {
+  await page.goto("/objetivos");
+  await page.getByRole("button", { name: "Abrir asistente" }).click();
+  await expect(page.getByRole("complementary", { name: "Asistente de IA" })).toBeVisible();
+  await page.getByRole("button", { name: "Cerrar asistente" }).click();
+  await expect(page.getByRole("complementary", { name: "Asistente de IA" })).toBeHidden();
+});
+
+test("una tarea creada sigue ahí al recargar y al completarla", async ({ page }, info) => {
+  const title = `Tarea de prueba ${info.project.name} ${Date.now()}`;
+  await page.goto("/");
+  await page.getByLabel("Nueva tarea").fill(title);
+  await page.getByLabel("Nueva tarea").press("Enter");
+  await expect(page.getByText("Tarea añadida.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(title)).toBeVisible();
+  await page.getByRole("checkbox", { name: `Completar «${title}»` }).click();
+  await expect(page.getByRole("checkbox", { name: `Marcar «${title}» como pendiente` })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: `Marcar «${title}» como pendiente` })).toBeChecked();
+});
+
+test("una tarea vacía muestra un error claro", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Añadir" }).click();
+  await expect(page.getByText("Escribe un título para la tarea.")).toBeVisible();
+});

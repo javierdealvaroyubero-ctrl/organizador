@@ -1,16 +1,18 @@
 # Organizador personal con IA — Fase 1: análisis y arquitectura
 
-Estado: **propuesta pendiente de aprobación del diseño**.
+Estado: **diseño acordado; estructura inicial construida y probada, pendiente de tu aprobación para cerrar la Fase 1**.
 
 ## Decisiones tomadas (6 dic 2026)
 - Datos y alojamiento: **Supabase + Vercel**.
 - IA: **API de Claude**.
 - Usuario único, en español, con la semana empezando en lunes.
 - Calendario: las clases del horario escolar tienen **un color por asignatura** (configurable). El resto de actividades usan el color de su categoría.
-- Repositorio: lo crea Claude cuando la sesión tenga acceso a GitHub.
+- Repositorio: `javierdealvaroyubero-ctrl/organizador`.
  No se ha escrito código de la aplicación real todavía; solo un prototipo navegable de la interfaz.
 
 Prototipo: https://claude.ai/artifact/DLmfsMeerBAkDd8k1wSmT9
+
+Nota de implementación: en la Fase 1 se usa un único usuario local creado automáticamente. El inicio de sesión de Supabase se añade antes de publicar la app.
 
 ---
 
