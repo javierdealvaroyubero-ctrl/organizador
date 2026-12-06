@@ -1,4 +1,4 @@
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 
 export const isMobile = (page: Page) => (page.viewportSize()?.width ?? 1000) < 768;
 
@@ -36,3 +36,33 @@ export async function loadDemo(page: Page) {
 }
 
 export const toast = (page: Page) => page.getByTestId("toast");
+
+/**
+ * Gestos con el dedo (pantalla táctil real de Chromium, por CDP).
+ * `hold`: ms con el dedo quieto antes de moverlo (0 = deslizar sin mantener).
+ */
+export async function touchGesture(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, { hold = 0, steps = 12, upAfter = 0 } = {}) {
+  const cdp = await page.context().newCDPSession(page);
+  const pt = (x: number, y: number) => [{ x, y, id: 1, radiusX: 2, radiusY: 2, force: 1 }];
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pt(from.x, from.y) });
+  if (hold) await page.waitForTimeout(hold);
+  const moves = from.x === to.x && from.y === to.y ? 0 : steps;
+  for (let i = 1; i <= moves; i++) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: pt(from.x + ((to.x - from.x) * i) / moves, from.y + ((to.y - from.y) * i) / moves) });
+    await page.waitForTimeout(16);
+  }
+  if (upAfter) await page.waitForTimeout(upAfter);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+}
+
+/** Espera a que un elemento deje de desplazarse (la inercia de un deslizamiento). */
+export async function scrollSettled(el: Locator) {
+  let prev = "";
+  await expect.poll(async () => {
+    const now = await el.evaluate((e) => `${e.scrollLeft},${e.scrollTop}`);
+    const still = now === prev;
+    prev = now;
+    return still;
+  }, { intervals: [200] }).toBe(true);
+}

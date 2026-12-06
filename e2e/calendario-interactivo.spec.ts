@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addDays, clickSlot, day, isMobile, loadDemo, testWeek, toast, todayISO, week } from "./helpers";
+import { addDays, clickSlot, day, isMobile, loadDemo, testWeek, toast, todayISO, scrollSettled, touchGesture, week } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -10,7 +10,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test("crear pulsando un hueco, arrastrar a otro día, cambiar la duración y deshacer", async ({ page }, info) => {
-  test.skip(isMobile(page), "Arrastrar es con ratón; en el móvil se cambia desde el panel");
+  test.skip(isMobile(page), "Con ratón; el dedo se prueba en la prueba siguiente");
   const mon = testWeek(info), wed = addDays(mon, 2), thu = addDays(mon, 3);
   const name = `Cita de prueba ${Date.now()}`;
   await page.goto(week(mon));
@@ -50,6 +50,68 @@ test("crear pulsando un hueco, arrastrar a otro día, cambiar la duración y des
   await toast(page).getByRole("button", { name: "Deshacer" }).click();
   await expect(toast(page)).toContainText("Deshecho");
   await expect(page.getByTestId(`day-${thu}`).getByRole("button", { name: new RegExp(`^${name}, 16:00 a 17:00`) })).toBeVisible();
+});
+
+test("con el dedo: tocar abre, deslizar hace scroll, mantener pulsado arrastra y cambia la duración", async ({ page }, info) => {
+  test.skip(!isMobile(page), "Gestos táctiles: en el móvil");
+  const mon = testWeek(info), wed = addDays(mon, 2), thu = addDays(mon, 3);
+  const name = `Dedo ${Date.now()}`;
+  await page.goto(week(mon));
+  await page.getByRole("button", { name: "Nueva" }).click();
+  const dialog = page.getByRole("dialog", { name: "Nueva actividad" });
+  await dialog.getByLabel("Título").fill(name);
+  await dialog.getByLabel("Día", { exact: true }).fill(wed);
+  await dialog.getByLabel("Hora", { exact: true }).fill("15:00");
+  await dialog.getByRole("button", { name: /^Guardar/ }).click();
+  await expect(toast(page)).toContainText(`Creada «${name}»`);
+  await toast(page).getByRole("button", { name: "Cerrar aviso" }).click();
+
+  const grid = page.getByTestId("time-grid");
+  const ev = page.getByTestId(`day-${wed}`).getByRole("button", { name: new RegExp(`^${name}, 15:00 a 16:00`) });
+  // Deja el miércoles a la izquierda y las 15:00 a la vista
+  await grid.evaluate((el, d) => {
+    const col = document.querySelector(`[data-testid="day-${d}"]`)!.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    el.scrollLeft += col.left - r.left - 56;
+  }, wed);
+  await ev.evaluate((b) => b.scrollIntoView({ block: "center" }));
+  const center = async () => { const b = (await ev.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + 12, b }; };
+
+  // Tocar: abre el panel
+  let c = await center();
+  await touchGesture(page, c, c, { upAfter: 60 });
+  await expect(page.getByRole("complementary", { name: "Detalles de la actividad" })).toBeVisible();
+  await page.getByRole("button", { name: "Cerrar detalles" }).click();
+
+  // Deslizar sin mantener: la rejilla se desplaza y la actividad no se mueve
+  c = await center();
+  const top0 = await grid.evaluate((el) => el.scrollTop);
+  await touchGesture(page, c, { x: c.x, y: c.y - 140 }, { steps: 8 });
+  await expect.poll(() => grid.evaluate((el) => el.scrollTop)).toBeGreaterThan(top0 + 40);
+  await expect(toast(page)).toHaveCount(0);
+  await expect(ev).toBeAttached();
+  await scrollSettled(grid);
+  await ev.evaluate((b) => b.scrollIntoView({ block: "center" }));
+
+  // Mantener pulsado y arrastrar: al jueves, una hora más tarde
+  c = await center();
+  const thuCol = (await page.getByTestId(`day-${thu}`).boundingBox())!;
+  await touchGesture(page, c, { x: thuCol.x + thuCol.width / 2, y: c.y + 56 }, { hold: 600 });
+  await expect(toast(page)).toContainText(`Movida «${name}»`);
+  const moved = page.getByTestId(`day-${thu}`).getByRole("button", { name: new RegExp(`^${name}, 16:00 a 17:00`) });
+  await expect(moved).toBeVisible();
+  await toast(page).getByRole("button", { name: "Cerrar aviso" }).click();
+
+  // Mantener pulsada la barrita de abajo: una hora más larga
+  const m = (await moved.boundingBox())!;
+  const handle = { x: m.x + m.width / 2, y: m.y + m.height - 4 };
+  await touchGesture(page, handle, { x: handle.x, y: handle.y + 56 }, { hold: 600 });
+  await expect(page.getByTestId(`day-${thu}`).getByRole("button", { name: new RegExp(`^${name}, 16:00 a 18:00`) })).toBeVisible();
+
+  // Deshacer
+  await toast(page).getByRole("button", { name: "Deshacer" }).click();
+  await expect(toast(page)).toContainText("Deshecho");
+  await expect(moved).toBeVisible();
 });
 
 test("aviso de solape antes de guardar; se guarda sin mover nada y queda marcado", async ({ page }, info) => {
