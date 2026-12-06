@@ -2,10 +2,10 @@
 
 import { useActionState } from "react";
 import { CalendarDays } from "lucide-react";
-import { activateAction, signInAction, type LoginState } from "./actions";
+import { activateAction, signInAction, signOutAction, type LoginState } from "./actions";
 
 /** Pantalla de entrada. La primera vez, crea la cuenta (con el código de activación). */
-export function LoginForm({ firstTime }: { firstTime: boolean }) {
+export function LoginForm({ firstTime, noAccess }: { firstTime: boolean; noAccess: boolean }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(firstTime ? activateAction : signInAction, undefined);
   const field = "flex flex-col gap-1.5 text-sm font-medium";
   return (
@@ -15,6 +15,12 @@ export function LoginForm({ firstTime }: { firstTime: boolean }) {
           <span className="flex size-10 items-center justify-center rounded-xl bg-brand text-white"><CalendarDays size={22} aria-hidden /></span>
           <span className="text-xl font-semibold tracking-tight">Organizador</span>
         </div>
+        {noAccess && (
+          <form action={signOutAction} className="card flex flex-col gap-3 border-amber-200 bg-amber-50">
+            <p className="text-sm text-amber-900">Esta cuenta no tiene acceso a la app. Cierra la sesión y entra con la tuya.</p>
+            <button className="btn self-start">Cerrar sesión</button>
+          </form>
+        )}
         <form action={action} className="card flex flex-col gap-4">
           <div>
             <h1 className="text-lg font-semibold">{firstTime ? "Crea tu cuenta" : "Entrar"}</h1>
@@ -23,7 +29,7 @@ export function LoginForm({ firstTime }: { firstTime: boolean }) {
               : "Escribe tu correo y tu contraseña."}</p>
           </div>
           <label className={field}>Correo
-            <input className="input" name="email" type="email" autoComplete="email" inputMode="email" required />
+            <input className="input" name="email" type="email" autoComplete="email" inputMode="email" required defaultValue={state?.email} />
           </label>
           <label className={field}>Contraseña
             <input className="input" name="password" type="password" autoComplete={firstTime ? "new-password" : "current-password"} required minLength={firstTime ? 8 : undefined} />

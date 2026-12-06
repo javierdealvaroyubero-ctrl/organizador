@@ -22,7 +22,7 @@ async function createUser(authId: string | null): Promise<string> {
  * - Publicada: el de la sesión iniciada. La app es de una sola persona: otra cuenta no tiene acceso.
  */
 export async function getUserId(): Promise<string> {
-  const { authEnabled } = await import("./supabase/config");
+  const { authEnabled, isOwner } = await import("./supabase/config");
   if (!authEnabled()) {
     const existing = await db.select({ id: users.id }).from(users).orderBy(asc(users.createdAt)).limit(1);
     return existing[0]?.id ?? createUser(null);
@@ -30,7 +30,7 @@ export async function getUserId(): Promise<string> {
   const { currentAuthUser } = await import("./supabase/server");
   const { redirect } = await import("next/navigation");
   const auth = await currentAuthUser();
-  if (!auth) return redirect("/login");
+  if (!auth || !isOwner(auth)) return redirect("/login");
   const [mine] = await db.select({ id: users.id }).from(users).where(eq(users.authId, auth.id));
   if (mine) return mine.id;
   const [owner] = await db.select({ id: users.id }).from(users).where(isNotNull(users.authId)).limit(1);
@@ -44,9 +44,9 @@ export async function getUserId(): Promise<string> {
   return createUser(auth.id);
 }
 
-/** Cuántas cuentas de inicio de sesión hay (para saber si falta crear la primera). Solo con Supabase. */
+/** Si ya existe la cuenta de la app (para saber si falta crearla). Solo con Supabase. */
 export async function countAuthAccounts(): Promise<number> {
-  const rows = await db.execute<{ n: number }>(sql`select count(*)::int as n from auth.users`);
+  const rows = await db.execute<{ n: number }>(sql`select count(*)::int as n from auth.users where raw_app_meta_data->>'organizador' = 'owner'`);
   return Number(rows[0]?.n ?? 0);
 }
 

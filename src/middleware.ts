@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { isOwner, supabaseAnonKey, supabaseUrl } from "@/lib/supabase/config";
 
 /**
  * Protege toda la app: sin sesión iniciada solo se ve /login.
  * Renueva la sesión en cada petición (cookies). En local, sin Supabase configurado, no hace nada.
  */
 export async function middleware(req: NextRequest) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const url = supabaseUrl, key = supabaseAnonKey;
   if (!url || !key) {
     // Publicada sin inicio de sesión: mejor no abrirla
     if (process.env.VERCEL) return new NextResponse("Falta configurar el inicio de sesión.", { status: 503 });
@@ -26,7 +27,11 @@ export async function middleware(req: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   const path = req.nextUrl.pathname;
   const isPublic = path === "/login" || path === "/api/salud";
-  if (!user && !isPublic) {
+  // Sin sesión, o con una cuenta que no es la de la dueña o el dueño: a la pantalla de entrada
+  if ((!user || !isOwner(user)) && !isPublic) {
+    // Navegación interna de Next (o una acción): sin redirigir, para que Next recargue la página entera
+    // y esa carga sí llegue a /login. Una redirección aquí dejaba la pantalla en blanco.
+    if (req.headers.has("rsc") || req.headers.has("next-action")) return new NextResponse(null, { status: 401 });
     const to = req.nextUrl.clone();
     to.pathname = "/login";
     to.search = "";

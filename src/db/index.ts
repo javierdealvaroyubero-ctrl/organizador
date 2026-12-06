@@ -3,9 +3,11 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema";
 
-const url = process.env.DATABASE_URL!;
+import { appDbUrl, isSupabaseUrl } from "./url";
+
+const url = appDbUrl() ?? "";
 // Supabase: conexión cifrada y, con su pooler en modo transacción, sin sentencias preparadas.
-const supabase = /supabase\.(co|com)/.test(url);
+const supabase = isSupabaseUrl(url);
 
 const globalForDb = globalThis as unknown as { pg?: ReturnType<typeof postgres> };
 const client = globalForDb.pg ?? postgres(url, {

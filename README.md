@@ -17,7 +17,7 @@ Aplicación de organización personal: calendario semanal, objetivos, estudios, 
 | 6. Asistente de IA | Pendiente |
 | 7. Pruebas y mejoras | Pendiente |
 
-> Todavía no hay inicio de sesión: se añade con Supabase antes de publicar la app en internet. No la despliegues públicamente hasta entonces.
+> Publicada, la app pide correo y contraseña y es de una sola persona. En local no hay inicio de sesión.
 
 ## Tecnología
 
@@ -35,6 +35,15 @@ pnpm dev                      # http://localhost:3000
 ```
 
 La app empieza vacía. Para verla con datos, ve a **Configuración → Datos → Cargar datos de demostración**. Se borran con el botón de al lado, sin tocar lo que hayas creado tú.
+
+## Publicarla (Vercel + Supabase)
+
+1. En [vercel.com](https://vercel.com), entra con GitHub e importa este repositorio (rama `main`).
+2. En el proyecto de Vercel, pestaña **Storage**: crea una base de datos **Supabase** (región de París o Fráncfort) y conéctala al proyecto. La integración pone sola las variables (`POSTGRES_URL`, `NEXT_PUBLIC_SUPABASE_URL`, las claves…).
+3. Vuelve a publicar (**Deployments → Redeploy**). Al publicar se aplican las migraciones (`scripts/migrate.mjs`).
+4. Abre la app: la primera vez pide crear la cuenta con el **código de activación**. En el proyecto solo está su huella (`src/app/login/setup-code.ts`); se puede cambiar con la variable `SETUP_CODE`.
+
+Sin inicio de sesión configurado, la app publicada no se abre. La comprobación `/api/salud` dice si la app llega a la base de datos.
 
 ## Pruebas
 
@@ -70,5 +79,7 @@ Reglas de diseño del código:
 - Los solapes nunca se borran: se marcan como conflicto.
 - Todo dato de demostración lleva `is_demo = true`.
 - Los cambios del calendario pasan por `src/server/calendar.ts`: validan, guardan en una transacción, avisan de los solapes y anotan el cambio en `change_log` para poder deshacerlo. En la Fase 6 el asistente usará estas mismas funciones, no la base de datos directamente.
+- Toda tabla nueva debe activar RLS en su migración (en Supabase, sin RLS se podría leer con la clave pública). La prueba `src/server/security.test.ts` lo comprueba.
+- La app es de una sola persona: su cuenta lleva la marca `app_metadata.organizador = "owner"`, que solo se pone al crearla con el código de activación. Cualquier otra cuenta no tiene acceso.
 - Un festivo cancela solo las clases (categoría «Colegio») de sus días, también las que se creen después (`src/server/holidays.ts`). Quitarlo las recupera.
 - Tras guardar, la pantalla se actualiza con `revalidatePath` en la acción y `useSettle` en el cliente. `useSettle` evita un fallo de React 19.1 por el que el cambio a veces no se veía hasta el siguiente clic ([facebook/react#35399](https://github.com/facebook/react/issues/35399)); se puede quitar cuando la versión de React incluya el arreglo.
