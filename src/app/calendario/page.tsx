@@ -4,6 +4,8 @@ import {
 } from "@/lib/data";
 import { addDays, isISODate, parseISO, startOfWeek, todayISO } from "@/lib/dates";
 import { CalendarApp, type View } from "@/components/calendar/CalendarApp";
+import { getAllGoals, goalsWithProgress } from "@/lib/goal-data";
+import { periodEndOf } from "@/lib/goals";
 
 export const dynamic = "force-dynamic";
 
@@ -44,8 +46,18 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     view === "año" ? getMarkers(userId, from, to) : Promise.resolve([]),
   ]);
 
+  // Objetivos: los del día y su semana (vista de día) y los que se pueden ligar a una actividad del rango
+  const [{ picked: dayGoals }, goalOpts] = await Promise.all([
+    view === "dia"
+      ? goalsWithProgress(userId, (g) => (g.level === "diario" && g.periodStart === anchor) || (g.level === "semanal" && g.periodStart === startOfWeek(anchor)))
+      : Promise.resolve({ picked: [] }),
+    view === "año" ? Promise.resolve([]) : getAllGoals(userId),
+  ]);
+  const goalOptions = goalOpts.filter((g) => g.periodStart <= to && periodEndOf(g.level, g.periodStart) >= from)
+    .map((g) => ({ id: g.id, title: g.title, level: g.level, periodStart: g.periodStart }));
+
   return (
-    <CalendarApp view={view} anchor={anchor} today={today} prefs={prefs} categories={categories} subjects={subjects}
+    <CalendarApp dayGoals={dayGoals} goalOptions={goalOptions} view={view} anchor={anchor} today={today} prefs={prefs} categories={categories} subjects={subjects}
       occurrences={occurrences} allDay={allDay} tasks={tasks} dayTasks={dayTasks} activityMeta={activityMeta} series={series} markers={markers}
       backlog={backlog.map((b) => ({ id: b.id, title: b.title, categoryId: b.categoryId, subjectId: b.subjectId, durationMin: b.durationMin, priority: b.priority, dueDate: b.dueDate }))} />
   );

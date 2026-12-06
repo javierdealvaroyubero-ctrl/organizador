@@ -43,6 +43,13 @@
       "when": 1796574511278,
       "tag": "0005_seguridad_supabase",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796598942071,
+      "tag": "0006_fase3_objetivos",
+      "breakpoints": true
     }
   ]
 }

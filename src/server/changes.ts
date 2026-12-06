@@ -17,13 +17,14 @@ const TABLES = {
   seriesExceptions: schema.seriesExceptions,
   seriesCompletions: schema.seriesCompletions,
   tasks: schema.tasks,
+  goals: schema.goals,
 } as const;
 export type TableName = keyof typeof TABLES;
 
 /** Clave de una fila: { id } o, en completions (sin id), { seriesId, originalDate }. */
 export type Entry = { table: TableName; key: Record<string, string>; before: Row | null };
 
-const TIMESTAMPS = ["createdAt"];
+const TIMESTAMPS = ["createdAt", "doneAt"];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const col = (table: TableName, name: string) => (TABLES[table] as any)[name];

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AlertTriangle, Lock, RotateCcw, Trash2, X } from "lucide-react";
+import { useState } from "react";
+import { ConfirmButton, Shell } from "../Panel";
+import { AlertTriangle, Lock, RotateCcw } from "lucide-react";
 import clsx from "clsx";
 import { DOW_SHORT, formatMinutes, longDate } from "@/lib/dates";
 import { durationLabel, DURATIONS, parseTime, timeValue } from "@/lib/time";
@@ -13,52 +14,18 @@ import {
   restoreOccurrenceAction, setDoneAction, updateActivityAction,
 } from "@/app/calendar-actions";
 import { CheckBox, QuickAddTask, TaskList } from "../Tasks";
+import { LEVEL_LABEL, periodEndOf } from "@/lib/goals";
+import type { GoalOption } from "../goals/types";
 import { useHydrated } from "../useHydrated";
 import { KIND_LABEL, type ActivityMeta, type AllDayItem, type Cat, type LinkedTask, type Occurrence, type Prefs, type Subj } from "./types";
 
 export type SeriesInfo = { id: string; weekdays: number[]; startsOn: string; endsOn: string | null; notes: string | null };
 type Run = (fn: () => Promise<CalResult>) => Promise<CalResult | null>;
 
-function Shell({ children, onClose, badge, footer }: { children: React.ReactNode; onClose: () => void; badge: React.ReactNode; footer?: React.ReactNode }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <>
-      <button aria-label="Cerrar" tabIndex={-1} onClick={onClose} className="fixed inset-0 z-40 bg-black/25 md:bg-black/10" />
-      <aside aria-label="Detalles de la actividad" className="fixed inset-y-0 right-0 bottom-16 z-50 flex w-full flex-col bg-white shadow-2xl md:bottom-0 md:w-[420px]">
-        <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-          {badge}
-          <span className="flex-1" />
-          <button className="btn border-transparent px-2" onClick={onClose} aria-label="Cerrar detalles"><X size={18} /></button>
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">{children}</div>
-        {footer && <div className="border-t border-line p-2">{footer}</div>}
-      </aside>
-    </>
-  );
-}
-
 const label = "flex flex-col gap-1 text-[12.5px] font-medium text-[#3b3e47]";
 
-/** Botón que pide una segunda pulsación antes de borrar. */
-function ConfirmButton({ children, confirm, onConfirm, disabled }: { children: React.ReactNode; confirm: string; onConfirm: () => void; disabled?: boolean }) {
-  const [armed, setArmed] = useState(false);
-  return armed ? (
-    <span className="flex flex-wrap items-center gap-2 rounded-xl bg-red-50 p-2 text-[13px] text-red-800">
-      {confirm}
-      <button className="btn btn-danger h-8" disabled={disabled} onClick={onConfirm}>Sí, eliminar</button>
-      <button className="btn h-8" onClick={() => setArmed(false)}>No</button>
-    </span>
-  ) : (
-    <button className="btn btn-danger" disabled={disabled} onClick={() => setArmed(true)}><Trash2 size={15} aria-hidden />{children}</button>
-  );
-}
-
-export function OccurrencePanel({ occ, all, categories, subjects, prefs, meta, series, tasks, run, busy, onClose, onRekey, footer }: {
-  occ: Occurrence; all: Occurrence[]; categories: Cat[]; subjects: Subj[]; prefs: Prefs;
+export function OccurrencePanel({ occ, all, categories, subjects, prefs, meta, series, tasks, goals = [], run, busy, onClose, onRekey, footer }: {
+  occ: Occurrence; all: Occurrence[]; categories: Cat[]; subjects: Subj[]; prefs: Prefs; goals?: GoalOption[];
   meta?: ActivityMeta; series?: SeriesInfo; tasks: LinkedTask[]; run: Run; busy: boolean; onClose: () => void;
   /** «Este y los siguientes» crea una serie nueva: el panel sigue mostrando la misma actividad. */
   onRekey: (key: string) => void;
@@ -74,7 +41,7 @@ export function OccurrencePanel({ occ, all, categories, subjects, prefs, meta, s
   const init = {
     title: occ.title, date: occ.date, start: timeValue(occ.startMin), duration: occ.durationMin,
     categoryId: occ.categoryId, subjectId: occ.subjectId ?? "", notes: (isSeries ? series?.notes : meta?.notes) ?? "",
-    priority: meta?.priority ?? "media", dueDate: meta?.dueDate ?? "",
+    priority: meta?.priority ?? "media", dueDate: meta?.dueDate ?? "", goalId: meta?.goalId ?? "",
     weekdays: series?.weekdays ?? [], endsOn: series?.endsOn ?? "",
   };
   const [f, setF] = useState(init);
@@ -108,7 +75,7 @@ export function OccurrencePanel({ occ, all, categories, subjects, prefs, meta, s
     } else {
       r = await run(() => updateActivityAction(occ.key, {
         title: f.title, date: f.date, startMin, durationMin: f.duration, categoryId: f.categoryId,
-        subjectId: f.subjectId || null, notes: f.notes || null,
+        subjectId: f.subjectId || null, notes: f.notes || null, goalId: f.goalId || null,
         ...(occ.kind === "planificable" ? { priority: f.priority, dueDate: f.dueDate || null } : {}),
       }));
     }
@@ -211,6 +178,17 @@ export function OccurrencePanel({ occ, all, categories, subjects, prefs, meta, s
               <label className={label}>Hasta (opcional)<input type="date" className="input" value={f.endsOn} onChange={(e) => set("endsOn", e.target.value)} /></label>
             </div>
           )}
+          {!isSeries && (() => {
+            const opts = goals.filter((g) => g.id === f.goalId || (g.periodStart <= f.date && periodEndOf(g.level, g.periodStart) >= f.date));
+            return opts.length > 0 && (
+              <label className={label}>Contribuye al objetivo
+                <select className="input" value={f.goalId} onChange={(e) => set("goalId", e.target.value)}>
+                  <option value="">Ninguno</option>
+                  {opts.map((g) => <option key={g.id} value={g.id}>{LEVEL_LABEL[g.level]} · {g.title}</option>)}
+                </select>
+              </label>
+            );
+          })()}
           <label className={label}>Notas<textarea className="input h-auto min-h-16 py-2" rows={2} value={f.notes} onChange={(e) => set("notes", e.target.value)} maxLength={2000} /></label>
 
           {isSeries && dirty && (

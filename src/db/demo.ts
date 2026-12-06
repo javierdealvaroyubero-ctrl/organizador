@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "./index";
 import { addDays, startOfWeek } from "@/lib/dates";
+import { canContain } from "@/lib/goals";
 import { cancelClassesOn, holidayMap } from "@/server/holidays";
 
 const { categories, subjects, recurringSeries, seriesExceptions, activities, tasks, goals } = schema;
@@ -79,10 +80,20 @@ export async function loadDemoData(userId: string, today: string) {
       { title: "Responder al correo del profesor de Historia", priority: "baja" as const },
     ].map((t) => ({ ...t, userId, dueDate: today, isDemo: true })));
 
-    await tx.insert(goals).values([
-      { level: "semanal" as const, title: "Estudiar 10 horas", measurable: true, target: "10", unit: "h" },
-      { level: "semanal" as const, title: "Completar 5 entrenamientos", measurable: true, target: "5", unit: "sesiones" },
-    ].map((g) => ({ ...g, userId, periodStart: mon, isDemo: true })));
+    // Objetivos conectados: anual → mensual → semanal, con progreso calculado con datos reales.
+    const month = today.slice(0, 7) + "-01";
+    const goal = async (v: Omit<typeof goals.$inferInsert, "userId">) => (await tx.insert(goals).values({ ...v, userId, isDemo: true }).returning())[0];
+    const year = await goal({ level: "anual", title: "Aprobar todas las asignaturas", periodStart: today.slice(0, 4) + "-01-01", priority: "alta" });
+    const hist = await goal({ level: "mensual", title: "Sacar más de un 7 en Historia", periodStart: month, parentId: year.id, priority: "alta" });
+    const prep = await goal({ level: "semanal", title: "Preparar el examen de Historia", periodStart: mon, parentId: canContain(hist, "semanal", mon) ? hist.id : null, measurable: true, metric: "tareas", target: "3", priority: "alta" });
+    await goal({ level: "semanal", title: "Estudiar 10 horas", periodStart: mon, measurable: true, metric: "horas", target: "10", categoryId: cat("estudio") });
+    await goal({ level: "semanal", title: "Completar 5 entrenamientos", periodStart: mon, measurable: true, metric: "sesiones", target: "5", categoryId: cat("entreno") });
+    await goal({ level: "diario", title: "Repasar 1 hora de Matemáticas", periodStart: today, measurable: true, metric: "horas", target: "1", categoryId: cat("estudio"), subjectId: sid("Matemáticas") });
+    await tx.insert(tasks).values([
+      { title: "Hacer esquemas de los temas 4 y 5", done: true, doneAt: new Date(), dueDate: today },
+      { title: "Repasar las fechas clave", dueDate: addDays(today, 1) },
+      { title: "Hacer un examen de prueba", dueDate: addDays(today, 2) },
+    ].map((t) => ({ ...t, userId, goalId: prep.id, priority: "media" as const, isDemo: true })));
     // Los festivos que ya tenías también cancelan las clases de la demo.
     await cancelClassesOn(tx, userId, await holidayMap(tx, userId), { seriesIds: series.filter((s) => s.categoryId === cat("colegio")).map((s) => s.id) });
   });

@@ -6,7 +6,10 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import { getUserId } from "@/lib/data";
 import { loadDemoData, removeDemoData } from "@/db/demo";
-import { isISODate, todayISO } from "@/lib/dates";
+import { todayISO } from "@/lib/dates";
+import { createTask, deleteTask, setTaskDone, updateTask, type TaskInput, type TaskPatch } from "@/server/tasks";
+import type { CalResult } from "@/server/calendar";
+import { guard } from "./guard";
 
 /**
  * Las acciones validan, guardan y devuelven la pantalla actualizada (revalidatePath).
@@ -22,35 +25,27 @@ function success(message?: string): ActionResult {
   return { ok: true, message };
 }
 
-const taskSchema = z.object({
-  title: z.string().trim().min(1, "Escribe un título para la tarea.").max(200, "El título es demasiado largo."),
-  priority: z.enum(["alta", "media", "baja"]).default("media"),
-  dueDate: z.string().refine(isISODate, "Fecha no válida.").optional(),
-  activityId: z.uuid().optional(),
-});
-
-/** Añade una tarea. Puede ir ligada a una actividad del calendario (se ve en los dos sitios). */
-export async function addTask(input: z.input<typeof taskSchema>): Promise<ActionResult> {
-  const parsed = taskSchema.safeParse(input);
-  if (!parsed.success) return fail(parsed.error.issues[0].message);
-  const userId = await getUserId();
-  const { activityId, dueDate, ...rest } = parsed.data;
-  let due = dueDate ?? todayISO();
-  if (activityId) {
-    const [a] = await db.select({ date: schema.activities.date }).from(schema.activities).where(and(eq(schema.activities.id, activityId), eq(schema.activities.userId, userId)));
-    if (!a) return fail("No se ha encontrado la actividad.");
-    due = dueDate ?? a.date ?? due;
-  }
-  await db.insert(schema.tasks).values({ userId, ...rest, dueDate: due, activityId: activityId ?? null });
-  return success("Tarea añadida.");
+/** Añade una tarea. Puede ir ligada a una actividad del calendario o a un objetivo (se ve en los dos sitios). */
+export async function addTask(input: TaskInput): Promise<ActionResult> {
+  return guard(async (u) => {
+    const r = await createTask(u, input);
+    return r.ok ? { ok: true as const, message: r.message } : r;
+  });
 }
 
 export async function toggleTask(id: string, done: boolean): Promise<ActionResult> {
-  if (!z.uuid().safeParse(id).success) return fail("Tarea no válida.");
-  const userId = await getUserId();
-  const res = await db.update(schema.tasks).set({ done }).where(and(eq(schema.tasks.id, id), eq(schema.tasks.userId, userId))).returning({ id: schema.tasks.id });
-  if (!res.length) return fail("No se ha encontrado la tarea.");
-  return success();
+  return guard(async (u) => {
+    const r = await setTaskDone(u, id, !!done);
+    return r.ok ? { ok: true as const } : r;
+  });
+}
+
+export async function updateTaskAction(id: string, patch: TaskPatch): Promise<CalResult> {
+  return guard((u) => updateTask(u, id, patch));
+}
+
+export async function deleteTaskAction(id: string): Promise<CalResult> {
+  return guard((u) => deleteTask(u, id));
 }
 
 const prefsSchema = z.object({

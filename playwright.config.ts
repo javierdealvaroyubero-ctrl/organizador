@@ -7,6 +7,8 @@ export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
   workers: 1,
+  // Con el servidor de producción cargado, alguna navegación tarda algo más de 5 s.
+  expect: { timeout: 10_000 },
   globalSetup: "./e2e/global-setup.ts",
   use: { baseURL: `http://localhost:${PORT}`, trace: "off", locale: "es-ES", timezoneId: "Europe/Madrid" },
   projects: [
@@ -16,7 +18,7 @@ export default defineConfig({
   webServer: {
     command: `pnpm build && pnpm start -p ${PORT}`,
     // Página sin base de datos: el servidor arranca antes de que global-setup reinicie la BD de pruebas.
-    url: `http://localhost:${PORT}/objetivos`,
+    url: `http://localhost:${PORT}/manifest.webmanifest`,
     reuseExistingServer: false,
     timeout: 240_000,
     env: { DATABASE_URL: TEST_DB },

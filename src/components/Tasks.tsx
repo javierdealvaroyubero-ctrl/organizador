@@ -3,11 +3,16 @@
 import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import clsx from "clsx";
-import { addTask, toggleTask } from "@/app/actions";
+import { addTask, deleteTaskAction, toggleTask, updateTaskAction } from "@/app/actions";
+import { addDays, DOW_SHORT, MONTHS, parseISO, todayISO, weekday } from "@/lib/dates";
+import type { CalResult } from "@/server/calendar";
+import { ConfirmButton } from "./Panel";
+import { Toast } from "./calendar/Toast";
+import { useCalendarMutation } from "./calendar/useCalendarMutation";
 import { useHydrated } from "./useHydrated";
 import { useSettle } from "./useSettle";
 
-type Task = { id: string; title: string; priority: "alta" | "media" | "baja"; done: boolean };
+type Task = { id: string; title: string; priority: "alta" | "media" | "baja"; done: boolean; dueDate?: string | null };
 
 const PRIO: Record<Task["priority"], [string, string, string]> = {
   alta: ["Alta", "bg-red-100", "text-red-800"],
@@ -26,8 +31,8 @@ export function CheckBox({ checked, onClick, label }: { checked: boolean; onClic
   );
 }
 
-export function QuickAddTask({ activityId, dueDate, label = "Nueva tarea", placeholder = "Añadir una tarea rápida y pulsar Intro" }: {
-  activityId?: string; dueDate?: string; label?: string; placeholder?: string;
+export function QuickAddTask({ activityId, goalId, dueDate, label = "Nueva tarea", placeholder = "Añadir una tarea rápida y pulsar Intro" }: {
+  activityId?: string; goalId?: string; dueDate?: string; label?: string; placeholder?: string;
 } = {}) {
   const [title, setTitle] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -38,7 +43,7 @@ export function QuickAddTask({ activityId, dueDate, label = "Nueva tarea", place
     e.preventDefault();
     setPending(true);
     try {
-      const r = await addTask({ title, activityId, dueDate });
+      const r = await addTask({ title, activityId, goalId, dueDate });
       if (r.ok) { setTitle(""); setMsg({ ok: true, text: r.message ?? "Hecho." }); settle(); }
       else setMsg({ ok: false, text: r.error });
     } catch { setMsg({ ok: false, text: "No se ha podido guardar. Revisa la conexión e inténtalo de nuevo." }); }
@@ -55,12 +60,15 @@ export function QuickAddTask({ activityId, dueDate, label = "Nueva tarea", place
   );
 }
 
-export function TaskList({ tasks }: { tasks: Task[] }) {
+/** Lista de tareas: completar, y al pulsar una, cambiarle el día o la prioridad, o borrarla (con confirmación y «Deshacer»). */
+export function TaskList({ tasks, today, empty = "Sin tareas. Añade una arriba." }: { tasks: Task[]; today?: string; empty?: string }) {
   const [items, setItems] = useState(tasks);
   const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const settle = useSettle();
+  const { run, undo, toast, setToast, busy } = useCalendarMutation();
   useEffect(() => setItems(tasks), [tasks]);
-  if (!items.length) return <p className="text-sm text-muted">Sin tareas. Añade una arriba.</p>;
+  if (!items.length) return <p className="text-sm text-muted">{empty}</p>;
   const toggle = async (t: Task) => {
     setItems((s) => s.map((x) => (x.id === t.id ? { ...x, done: !t.done } : x))); // se ve al instante
     try {
@@ -73,16 +81,64 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
     }
     settle();
   };
+  const day = today ?? todayISO();
   return (
     <div className="flex flex-col gap-2.5">
-      {items.map((t) => (
-        <div key={t.id} className="flex items-center gap-2.5">
-          <CheckBox checked={t.done} label={t.done ? `Marcar «${t.title}» como pendiente` : `Completar «${t.title}»`} onClick={() => toggle(t)} />
-          <span className={clsx("min-w-0 flex-1 text-sm", t.done && "text-muted line-through")}>{t.title}</span>
-          <span className={clsx("rounded-full px-2 py-0.5 text-[11.5px] font-semibold", PRIO[t.priority][1], PRIO[t.priority][2])}>{PRIO[t.priority][0]}</span>
-        </div>
-      ))}
+      {items.map((t) => {
+        const late = !t.done && !!t.dueDate && t.dueDate < day;
+        return (
+          <div key={t.id} className="flex flex-col gap-2">
+            <div className="flex items-center gap-2.5">
+              <CheckBox checked={t.done} label={t.done ? `Marcar «${t.title}» como pendiente` : `Completar «${t.title}»`} onClick={() => toggle(t)} />
+              <button type="button" className="min-w-0 flex-1 text-left" aria-expanded={open === t.id} onClick={() => setOpen(open === t.id ? null : t.id)}
+                title="Cambiar día, prioridad o eliminar">
+                <span className={clsx("block text-sm", t.done && "text-muted line-through")}>{t.title}</span>
+                {t.dueDate && t.dueDate !== day && (
+                  <span className={clsx("text-xs", late ? "font-medium text-red-700" : "text-muted")}>{late ? "Atrasada · " : ""}{shortDate(t.dueDate)}</span>
+                )}
+              </button>
+              <span className={clsx("rounded-full px-2 py-0.5 text-[11.5px] font-semibold", PRIO[t.priority][1], PRIO[t.priority][2])}>{PRIO[t.priority][0]}</span>
+            </div>
+            {open === t.id && <TaskTools task={t} today={day} busy={busy} run={run} onDone={() => setOpen(null)} />}
+          </div>
+        );
+      })}
       {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+      <Toast toast={toast} onClose={() => setToast(null)} onUndo={undo} busy={busy} />
     </div>
   );
+}
+
+function TaskTools({ task, today, busy, run, onDone }: {
+  task: Task; today: string; busy: boolean; run: (fn: () => Promise<CalResult>) => Promise<CalResult | null>; onDone: () => void;
+}) {
+  const move = async (dueDate: string) => { const r = await run(() => updateTaskAction(task.id, { dueDate })); if (r?.ok) onDone(); };
+  const nextMonday = addDays(today, 7 - weekday(today));
+  return (
+    <div className="ml-8 flex flex-col gap-2 rounded-xl bg-[#f6f6f9] p-2.5" data-testid="task-tools">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-xs text-muted">Pasar a:</span>
+        <button className="btn h-8" disabled={busy || task.dueDate === today} onClick={() => move(today)}>Hoy</button>
+        <button className="btn h-8" disabled={busy} onClick={() => move(addDays(today, 1))}>Mañana</button>
+        <button className="btn h-8" disabled={busy} onClick={() => move(nextMonday)}>Próximo lunes</button>
+        <input type="date" className="input h-8 w-auto" aria-label={`Otra fecha para «${task.title}»`} defaultValue={task.dueDate ?? ""}
+          onChange={(e) => e.target.value && move(e.target.value)} />
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <label className="flex items-center gap-1.5 text-xs text-muted">Prioridad
+          <select className="input h-8 w-auto" value={task.priority} disabled={busy}
+            onChange={(e) => run(() => updateTaskAction(task.id, { priority: e.target.value as Task["priority"] }))}>
+            <option value="alta">Alta</option><option value="media">Media</option><option value="baja">Baja</option>
+          </select>
+        </label>
+        <span className="flex-1" />
+        <ConfirmButton small confirm={`¿Eliminar «${task.title}»?`} disabled={busy} onConfirm={() => run(() => deleteTaskAction(task.id))}>Eliminar</ConfirmButton>
+      </div>
+    </div>
+  );
+}
+
+function shortDate(iso: string) {
+  const d = parseISO(iso);
+  return `${DOW_SHORT[weekday(iso)].toLowerCase()} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()].slice(0, 3)}`;
 }

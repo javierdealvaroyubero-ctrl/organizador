@@ -1,5 +1,5 @@
 import {
-  pgTable, uuid, text, integer, boolean, date, timestamp, pgEnum, unique, numeric, index, jsonb,
+  pgTable, uuid, text, integer, boolean, date, timestamp, pgEnum, unique, numeric, index, jsonb, type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 /**
@@ -111,6 +111,8 @@ export const activities = pgTable("activities", {
   dueDate: date("due_date"),
   done: boolean("done").notNull().default(false),
   notes: text("notes"),
+  /** Objetivo al que contribuye (opcional) */
+  goalId: uuid("goal_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
   isDemo: boolean("is_demo").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index().on(t.userId, t.date)]);
@@ -122,27 +124,59 @@ export const tasks = pgTable("tasks", {
   priority: priority("priority").notNull().default("media"),
   dueDate: date("due_date"),
   done: boolean("done").notNull().default(false),
+  /** Cuándo se completó (para las estadísticas) */
+  doneAt: timestamp("done_at", { withTimezone: true }),
   activityId: uuid("activity_id").references(() => activities.id, { onDelete: "set null" }),
+  /** Objetivo del que es una acción concreta (opcional) */
+  goalId: uuid("goal_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
+  notes: text("notes"),
   isDemo: boolean("is_demo").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const goalLevel = pgEnum("goal_level", ["diario", "semanal", "mensual", "anual"]);
+/**
+ * Cómo se mide un objetivo cuantificable:
+ * - manual: lo apuntas tú (p. ej. páginas leídas)
+ * - horas: horas de actividades COMPLETADAS de una categoría (y asignatura) en su periodo
+ * - sesiones: número de actividades completadas de una categoría en su periodo (p. ej. entrenamientos)
+ * - tareas: tareas completadas que son acciones de este objetivo
+ */
+export const goalMetric = pgEnum("goal_metric", ["manual", "horas", "sesiones", "tareas"]);
 
 export const goals = pgTable("goals", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   level: goalLevel("level").notNull(),
   title: text("title").notNull(),
-  parentId: uuid("parent_id"),
+  /** Objetivo superior del que forma parte (p. ej. el semanal de un diario) */
+  parentId: uuid("parent_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
   measurable: boolean("measurable").notNull().default(false),
   target: numeric("target"),
   unit: text("unit"),
+  metric: goalMetric("metric").notNull().default("manual"),
+  /** Valor apuntado a mano (solo con metric = manual) */
+  current: numeric("current").notNull().default("0"),
+  categoryId: uuid("category_id").references(() => categories.id, { onDelete: "set null" }),
+  subjectId: uuid("subject_id").references(() => subjects.id, { onDelete: "set null" }),
+  /** Inicio del periodo: el día, el lunes de la semana, el día 1 del mes o el 1 de enero */
   periodStart: date("period_start").notNull(),
   deadline: date("deadline"),
+  priority: priority("priority").notNull().default("media"),
+  notes: text("notes"),
   done: boolean("done").notNull().default(false),
   isDemo: boolean("is_demo").notNull().default(false),
-});
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index().on(t.userId, t.level, t.periodStart)]);
+
+/** Revisión semanal: qué ha ido bien y qué cambiar (una por semana). */
+export const goalReviews = pgTable("goal_reviews", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  weekStart: date("week_start").notNull(),
+  notes: text("notes").notNull().default(""),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [unique().on(t.userId, t.weekStart)]);
 
 /**
  * Registro de cambios: guarda cómo estaban las filas antes de cada cambio para poder deshacerlo.

@@ -67,6 +67,17 @@ export async function getTasks(userId: string) {
   return db.select().from(tasks).where(eq(tasks.userId, userId)).orderBy(asc(tasks.done), desc(tasks.createdAt));
 }
 
+/**
+ * Tareas de Inicio: pendientes para hoy, atrasadas o sin fecha, y las completadas hoy.
+ * Las completadas de otros días no se muestran (siguen en la base de datos para las estadísticas).
+ */
+export async function getHomeTasks(userId: string, today: string) {
+  return db.select().from(tasks).where(and(eq(tasks.userId, userId), sql`(
+    (${tasks.done} = false and (${tasks.dueDate} is null or ${tasks.dueDate} <= ${today}))
+    or (${tasks.done} = true and coalesce((${tasks.doneAt} at time zone 'Europe/Madrid')::date, ${tasks.dueDate}) = ${today})
+  )`)).orderBy(asc(tasks.done), asc(tasks.priority), asc(tasks.dueDate), desc(tasks.createdAt));
+}
+
 export async function getOccurrences(userId: string, from: string, to: string) {
   const series = await db.select().from(recurringSeries).where(eq(recurringSeries.userId, userId));
   const ids = series.map((s) => s.id);
@@ -132,7 +143,7 @@ export async function getSeriesInfo(userId: string, ids: string[]) {
 
 export async function getActivityMeta(userId: string, ids: string[]) {
   if (!ids.length) return [];
-  return db.select({ id: activities.id, notes: activities.notes, priority: activities.priority, dueDate: activities.dueDate })
+  return db.select({ id: activities.id, notes: activities.notes, priority: activities.priority, dueDate: activities.dueDate, goalId: activities.goalId })
     .from(activities).where(and(eq(activities.userId, userId), inArray(activities.id, ids)));
 }
 

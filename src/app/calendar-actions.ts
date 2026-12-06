@@ -1,9 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
-import { getUserId } from "@/lib/data";
+import { guard } from "./guard";
 
 import {
   applyPlan, cancelOccurrence, createActivity, createSeries, deleteActivity, deleteSeries, editOccurrence,
@@ -13,23 +11,7 @@ import {
 import { undoChange } from "@/server/changes";
 import { proposePlan, type Proposal } from "@/server/planning";
 
-/**
- * Acciones del calendario para la interfaz. Solo llaman a los servicios (que validan todo).
- * Un fallo inesperado se registra en el servidor y se explica al usuario sin detalles técnicos.
- */
-async function guard<T extends { ok: boolean }>(fn: (userId: string) => Promise<T>, refresh = true): Promise<T | { ok: false; error: string }> {
-  try {
-    const r = await fn(await getUserId());
-    // La respuesta de la acción lleva ya la pantalla actualizada (más fiable que pedirla aparte desde el cliente).
-    if (r.ok && refresh) revalidatePath("/", "layout");
-    return r;
-  } catch (e) {
-    unstable_rethrow(e); // p. ej. la redirección a /login si la sesión ha caducado
-    console.error(e);
-    return { ok: false, error: "No se ha podido guardar. Inténtalo de nuevo." };
-  }
-}
-
+/** Acciones del calendario para la interfaz. Solo llaman a los servicios (que validan todo). */
 export async function createActivityAction(input: ActivityInput): Promise<CalResult> {
   return guard((u) => createActivity(u, input));
 }

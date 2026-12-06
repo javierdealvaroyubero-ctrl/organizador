@@ -9,6 +9,10 @@ import type { CalResult } from "@/server/calendar";
 import { markHolidayAction, setDoneAction } from "@/app/calendar-actions";
 import { CheckBox, QuickAddTask, TaskList } from "../Tasks";
 import { useHydrated } from "../useHydrated";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { GoalRow } from "../goals/GoalRow";
+import type { GoalItem } from "../goals/types";
 import type { Cat, LinkedTask, Occurrence, Subj } from "./types";
 
 /** Actividad con casilla para completarla (las clases y lo cancelado no se completan). */
@@ -31,11 +35,12 @@ export function OccurrenceRow({ o, categories, subjects, run, onOpen }: {
 }
 
 /** Resumen del día: progreso, prioridades, tareas, estudio y entrenos, y festivo. */
-export function DaySummary({ date, occurrences, tasks, categories, subjects, isHoliday, run, busy, onOpen }: {
+export function DaySummary({ date, occurrences, tasks, categories, subjects, isHoliday, run, busy, onOpen, goals = [] }: {
   date: string; occurrences: Occurrence[]; tasks: LinkedTask[]; categories: Cat[]; subjects: Subj[]; isHoliday: boolean;
-  run: (fn: () => Promise<CalResult>) => Promise<CalResult | null>; busy: boolean; onOpen: (key: string) => void;
+  run: (fn: () => Promise<CalResult>) => Promise<CalResult | null>; busy: boolean; onOpen: (key: string) => void; goals?: GoalItem[];
 }) {
   const ready = useHydrated();
+  const router = useRouter();
   const [holidayName, setHolidayName] = useState("");
   const [askHoliday, setAskHoliday] = useState(false);
   const key = (k: string) => categories.find((c) => c.key === k)?.id;
@@ -79,9 +84,13 @@ export function DaySummary({ date, occurrences, tasks, categories, subjects, isH
         {training.length ? training.map((o) => <OccurrenceRow key={o.key} o={o} categories={categories} subjects={subjects} run={run} onOpen={() => onOpen(o.key)} />)
           : <p className="text-sm text-muted">Ninguno este día.</p>}
       </section>
-      <section className={clsx(card, "border-dashed")} aria-labelledby="d-obj">
+      <section className={card} aria-labelledby="d-obj">
         <h2 id="d-obj" className={h}><Target size={16} aria-hidden />Objetivos del día</h2>
-        <p className="text-[13px] text-muted">Los objetivos diarios, semanales, mensuales y anuales llegan en la Fase 3.</p>
+        {goals.filter((g) => g.level === "diario").map((g) => <GoalRow key={g.id} g={g} run={run} onOpen={() => router.push(`/objetivos?vista=diario&fecha=${date}&objetivo=${g.id}`)} />)}
+        {goals.some((g) => g.level === "semanal") && <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-muted">De la semana</p>}
+        {goals.filter((g) => g.level === "semanal").map((g) => <GoalRow key={g.id} g={g} run={run} onOpen={() => router.push(`/objetivos?vista=semanal&fecha=${date}&objetivo=${g.id}`)} />)}
+        {!goals.length && <p className="text-[13px] text-muted">Sin objetivos para este día ni para su semana.</p>}
+        <Link href={`/objetivos?vista=diario&fecha=${date}`} className="self-start text-sm font-medium text-indigo-700">Gestionar objetivos</Link>
       </section>
       {!isHoliday && (
         <section className={card} aria-labelledby="d-fest">

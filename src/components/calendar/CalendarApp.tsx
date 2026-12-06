@@ -13,6 +13,7 @@ import { EventDialog, type Draft } from "./EventDialog";
 import { AllDayPanel, OccurrencePanel, type SeriesInfo } from "./DetailPanel";
 import { PlanPanel } from "./PlanPanel";
 import { DaySummary } from "./DaySummary";
+import type { GoalItem, GoalOption } from "../goals/types";
 import { MonthView } from "./MonthView";
 import { YearView, type Marker } from "./YearView";
 import { Toast } from "./Toast";
@@ -38,6 +39,8 @@ export function CalendarApp(props: {
   view: View; anchor: string; today: string; prefs: Prefs; categories: Cat[]; subjects: Subj[];
   occurrences: Occurrence[]; allDay: AllDayItem[]; backlog: BacklogItem[]; tasks: LinkedTask[]; dayTasks: LinkedTask[];
   activityMeta: ActivityMeta[]; series: SeriesInfo[]; markers: Marker[];
+  /** Objetivos del día (vista de día) y los que se pueden elegir para una actividad */
+  dayGoals?: GoalItem[]; goalOptions?: GoalOption[];
 }) {
   const { view, anchor, today, prefs, categories, subjects, allDay, backlog } = props;
   const { run, undo, toast, setToast, busy } = useCalendarMutation();
@@ -176,7 +179,7 @@ export function CalendarApp(props: {
           <div className="grid flex-1 gap-3 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="flex h-[65dvh] min-h-[420px] flex-col lg:h-auto lg:min-h-[480px]">{grid}</div>
             <div className="lg:min-h-0 lg:overflow-auto"><DaySummary date={anchor} occurrences={occurrences.filter((o) => o.date === anchor)} tasks={props.dayTasks} categories={categories} subjects={subjects}
-              isHoliday={isHoliday(anchor)} run={run} busy={busy} onOpen={(key) => setSelection({ type: "occ", key })} /></div>
+              isHoliday={isHoliday(anchor)} run={run} busy={busy} onOpen={(key) => setSelection({ type: "occ", key })} goals={props.dayGoals ?? []} /></div>
           </div>
         </div>
       )}
@@ -188,7 +191,7 @@ export function CalendarApp(props: {
         <OccurrencePanel key={JSON.stringify([selOcc.key, selOcc.date, selOcc.startMin, selOcc.durationMin, selOcc.title, selOcc.categoryId, selOcc.subjectId, selOcc.done, selOcc.cancelled, props.series.find((s) => s.id === selOcc.seriesId), props.activityMeta.find((m) => m.id === selOcc.key)])}
           occ={selOcc} all={occurrences} categories={categories} subjects={subjects} prefs={prefs}
           meta={props.activityMeta.find((m) => m.id === selOcc.key)} series={props.series.find((s) => s.id === selOcc.seriesId)}
-          tasks={props.tasks.filter((t) => t.activityId === selOcc.key)} run={run} busy={busy} onClose={() => setSelection(null)}
+          tasks={props.tasks.filter((t) => t.activityId === selOcc.key)} goals={props.goalOptions} run={run} busy={busy} onClose={() => setSelection(null)}
           onRekey={(key) => setSelection({ type: "occ", key })} footer={toast ? toastEl : undefined} />
       )}
       {selAll && <AllDayPanel key={JSON.stringify(selAll)} item={selAll} categories={categories} run={run} busy={busy} onClose={() => setSelection(null)} footer={toast ? toastEl : undefined} />}

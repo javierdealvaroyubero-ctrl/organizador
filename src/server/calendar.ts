@@ -24,7 +24,7 @@ export type CalResult =
   | { ok: false; error: string };
 
 /** Error explicable al usuario (validación o regla de negocio). */
-class UserError extends Error {}
+export class UserError extends Error {}
 const fail = (error: string): CalResult => ({ ok: false, error });
 
 // ---------- Validación ----------
@@ -39,6 +39,7 @@ const activityFields = {
   title, categoryId: z.uuid("Categoría no válida."), subjectId: z.uuid("Asignatura no válida.").nullable(),
   kind: z.enum(["puntual", "planificable"]), date: isoDate.nullable(), startMin: minutes.nullable(), durationMin: duration,
   allDay: z.boolean(), endDate: isoDate.nullable(), priority: prio, dueDate: isoDate.nullable(), notes,
+  goalId: z.uuid("Objetivo no válido.").nullable(),
 };
 const activityShape = z.object({
   ...activityFields,
@@ -46,6 +47,7 @@ const activityShape = z.object({
   date: activityFields.date.default(null), startMin: activityFields.startMin.default(null), durationMin: duration.default(60),
   allDay: z.boolean().default(false), endDate: activityFields.endDate.default(null),
   priority: prio.default("media"), dueDate: activityFields.dueDate.default(null), notes: notes.default(null),
+  goalId: activityFields.goalId.default(null),
 });
 type ActivityData = z.infer<typeof activityShape>;
 
@@ -89,7 +91,7 @@ export type OccurrenceChanges = z.infer<typeof occurrenceChanges>;
 const when = (date: string, startMin: number | null) =>
   `${longDate(date).toLowerCase()}${startMin != null ? ` a las ${formatMinutes(startMin)}` : ""}`;
 
-async function checkRefs(tx: Tx, userId: string, categoryId?: string, subjectId?: string | null) {
+export async function checkRefs(tx: Tx, userId: string, categoryId?: string | null, subjectId?: string | null, goalId?: string | null) {
   if (categoryId) {
     const c = await tx.select({ id: categories.id }).from(categories).where(and(eq(categories.id, categoryId), eq(categories.userId, userId)));
     if (!c.length) throw new UserError("Categoría no válida.");
@@ -97,6 +99,10 @@ async function checkRefs(tx: Tx, userId: string, categoryId?: string, subjectId?
   if (subjectId) {
     const s = await tx.select({ id: subjects.id }).from(subjects).where(and(eq(subjects.id, subjectId), eq(subjects.userId, userId)));
     if (!s.length) throw new UserError("Asignatura no válida.");
+  }
+  if (goalId) {
+    const g = await tx.select({ id: schema.goals.id }).from(schema.goals).where(and(eq(schema.goals.id, goalId), eq(schema.goals.userId, userId)));
+    if (!g.length) throw new UserError("Objetivo no válido.");
   }
 }
 
@@ -147,7 +153,7 @@ export async function conflictsFor(userId: string, targets: { key: string; date:
 }
 
 /** Ejecuta un cambio en una transacción, lo registra y devuelve los solapes que hayan quedado. */
-async function run(
+export async function run(
   userId: string, source: string,
   fn: (rec: Recorder) => Promise<{ summary: string; message?: string; id?: string; check: { key: string; date: string | null }[] }>,
 ): Promise<CalResult> {
@@ -172,7 +178,7 @@ export async function createActivity(userId: string, input: ActivityInput, sourc
   if (!p.success) return fail(p.error.issues[0].message);
   const a = p.data;
   return run(userId, source, async (rec) => {
-    await checkRefs(rec.tx, userId, a.categoryId, a.subjectId);
+    await checkRefs(rec.tx, userId, a.categoryId, a.subjectId, a.goalId);
     const [row] = await rec.tx.insert(activities).values({
       ...a, userId, startMin: a.allDay ? null : a.startMin, endDate: a.allDay ? a.endDate : null,
     }).returning();
@@ -194,13 +200,13 @@ export async function updateActivity(userId: string, id: string, patch: Activity
     const next = { ...cur, ...Object.fromEntries(Object.entries(pp.data).filter(([, v]) => v !== undefined)) } as ActivityData & typeof cur;
     const err = checkActivity(next);
     if (err) throw new UserError(err);
-    await checkRefs(rec.tx, userId, pp.data.categoryId, pp.data.subjectId);
+    await checkRefs(rec.tx, userId, pp.data.categoryId, pp.data.subjectId, pp.data.goalId);
     await rec.before("activities", { id });
     const [row] = await rec.tx.update(activities).set({
       title: next.title, categoryId: next.categoryId, subjectId: next.subjectId, kind: next.kind,
       date: next.date, startMin: next.allDay ? null : next.startMin, durationMin: next.durationMin,
       allDay: next.allDay, endDate: next.allDay ? next.endDate : null, priority: next.priority,
-      dueDate: next.dueDate, notes: next.notes,
+      dueDate: next.dueDate, notes: next.notes, goalId: next.goalId,
     }).where(eq(activities.id, id)).returning();
     // Festivo movido, alargado o cambiado de categoría: las clases canceladas siguen a sus días.
     const festId = (await rec.tx.select({ id: categories.id }).from(categories).where(and(eq(categories.userId, userId), eq(categories.key, "festivo"))))[0]?.id;
