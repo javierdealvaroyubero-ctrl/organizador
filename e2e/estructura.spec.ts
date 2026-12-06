@@ -62,3 +62,15 @@ test("en local no hay inicio de sesión: /login lleva a Inicio y la comprobació
   const r = await request.get("/api/salud");
   expect(await r.json()).toEqual({ ok: true, inicioDeSesion: false });
 });
+
+test("se puede instalar en el móvil: manifiesto e iconos", async ({ page, request }) => {
+  const m = await request.get("/manifest.webmanifest");
+  expect(m.ok()).toBe(true);
+  const manifest = await m.json();
+  expect(manifest).toMatchObject({ name: "Organizador", display: "standalone", start_url: "/" });
+  for (const icon of manifest.icons) expect((await request.get(icon.src)).headers()["content-type"]).toBe("image/png");
+  await page.goto("/");
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", "/manifest.webmanifest");
+  const apple = await page.locator('link[rel="apple-touch-icon"]').getAttribute("href");
+  expect((await request.get(apple!)).ok()).toBe(true);
+});

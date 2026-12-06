@@ -17,7 +17,13 @@ Aplicación de organización personal: calendario semanal, objetivos, estudios, 
 | 6. Asistente de IA | Pendiente |
 | 7. Pruebas y mejoras | Pendiente |
 
-> Publicada, la app pide correo y contraseña y es de una sola persona. En local no hay inicio de sesión.
+> Publicada en **https://organizador-9vhkez.vercel.app**. Pide correo y contraseña y es de una sola persona. En local no hay inicio de sesión.
+
+## En el móvil
+
+Abre el enlace y añádela a la pantalla de inicio; se abre a pantalla completa, con su icono, como una app:
+- **iPhone (Safari):** botón Compartir → «Añadir a pantalla de inicio».
+- **Android (Chrome):** menú ⋮ → «Instalar aplicación» o «Añadir a pantalla de inicio».
 
 ## Tecnología
 
@@ -42,6 +48,8 @@ La app empieza vacía. Para verla con datos, ve a **Configuración → Datos →
 2. En el proyecto de Vercel, pestaña **Storage**: crea una base de datos **Supabase** (región de París o Fráncfort) y conéctala al proyecto. La integración pone sola las variables (`POSTGRES_URL`, `NEXT_PUBLIC_SUPABASE_URL`, las claves…).
 3. Vuelve a publicar (**Deployments → Redeploy**). Al publicar se aplican las migraciones (`scripts/migrate.mjs`).
 4. Abre la app: la primera vez pide crear la cuenta con el **código de activación**. En el proyecto solo está su huella (`src/app/login/setup-code.ts`); se puede cambiar con la variable `SETUP_CODE`.
+
+Para publicar una versión nueva desde la terminal: `vercel deploy --prod` (proyecto `organizador-9vhkez`, equipo `javier-075a`).
 
 Sin inicio de sesión configurado, la app publicada no se abre. La comprobación `/api/salud` dice si la app llega a la base de datos.
 
