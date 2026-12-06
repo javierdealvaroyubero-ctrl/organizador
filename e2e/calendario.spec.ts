@@ -31,7 +31,7 @@ test("datos de demostración: se cargan, se ven en el calendario y se borran sin
   await expect(page.getByText(/Datos de demostración eliminados/)).toBeVisible();
 
   await page.goto("/calendario");
-  await expect(page.getByText("Esta semana está vacía.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Matemáticas, 08:30 a 09:30, Recurrente/ })).toHaveCount(0);
   await page.goto("/");
   await expect(page.getByText(mine)).toBeVisible();
 });

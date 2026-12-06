@@ -24,6 +24,8 @@ export type Occurrence = {
   kind: "recurrente" | "puntual" | "planificable";
   date: string; originalDate: string; startMin: number; durationMin: number;
   locked: boolean; done: boolean; cancelled: boolean; cancelReason: string | null;
+  /** Un día de una serie cambiado solo ese día (hora, fecha, duración o título) */
+  modified: boolean;
   conflictWith: string[];
 };
 
@@ -51,7 +53,7 @@ export function expandOccurrences(
       subjectId: s.subjectId, kind: "recurrente", date: e?.newDate ?? date, originalDate: date,
       startMin: e?.newStartMin ?? s.startMin, durationMin: e?.newDurationMin ?? s.durationMin,
       locked: s.locked, done: completions.has(key), cancelled: e?.kind === "cancel",
-      cancelReason: e?.kind === "cancel" ? e.reason : null, conflictWith: [],
+      cancelReason: e?.kind === "cancel" ? e.reason : null, modified: e?.kind === "modify", conflictWith: [],
     };
   };
   for (let date = from; date <= to; date = addDays(date, 1)) {
@@ -70,7 +72,7 @@ export function expandOccurrences(
     out.push({
       key: a.id, source: "activity", seriesId: null, title: a.title, categoryId: a.categoryId,
       subjectId: a.subjectId, kind: a.kind, date: a.date, originalDate: a.date, startMin: a.startMin,
-      durationMin: a.durationMin, locked: false, done: a.done, cancelled: false, cancelReason: null, conflictWith: [],
+      durationMin: a.durationMin, locked: false, done: a.done, cancelled: false, cancelReason: null, modified: false, conflictWith: [],
     });
   }
   markConflicts(out);

@@ -76,6 +76,38 @@ export async function getTasksForActivities(userId: string, activityIds: string[
   return db.select().from(tasks).where(and(eq(tasks.userId, userId), inArray(tasks.activityId, activityIds))).orderBy(asc(tasks.done), asc(tasks.createdAt));
 }
 
+/** Exámenes, viajes y festivos del rango (para las vistas de mes y año). */
+export async function getMarkers(userId: string, from: string, to: string) {
+  const cats = await getCategories(userId);
+  const kinds = new Map(cats.filter((c) => ["examen", "viaje", "festivo"].includes(c.key)).map((c) => [c.id, c.key as "examen" | "viaje" | "festivo"]));
+  if (!kinds.size) return [];
+  const rows = await db.select().from(activities).where(and(
+    eq(activities.userId, userId), inArray(activities.categoryId, [...kinds.keys()]), lte(activities.date, to),
+    sql`coalesce(${activities.endDate}, ${activities.date}) >= ${from}`,
+  )).orderBy(asc(activities.date));
+  return rows.map((a) => ({ id: a.id, title: a.title, date: a.date!, endDate: a.endDate ?? a.date!, kind: kinds.get(a.categoryId)! }));
+}
+
+/** Tareas de un día: con esa fecha límite o ligadas a actividades de ese día. */
+export async function getDayTasks(userId: string, date: string, activityIds: string[]) {
+  const rows = await db.select().from(tasks).where(and(eq(tasks.userId, userId),
+    activityIds.length ? sql`(${tasks.dueDate} = ${date} or ${inArray(tasks.activityId, activityIds)})` : eq(tasks.dueDate, date),
+  )).orderBy(asc(tasks.done), asc(tasks.createdAt));
+  return rows;
+}
+
+export async function getSeriesInfo(userId: string, ids: string[]) {
+  if (!ids.length) return [];
+  return db.select({ id: recurringSeries.id, weekdays: recurringSeries.weekdays, startsOn: recurringSeries.startsOn, endsOn: recurringSeries.endsOn, notes: recurringSeries.notes })
+    .from(recurringSeries).where(and(eq(recurringSeries.userId, userId), inArray(recurringSeries.id, ids)));
+}
+
+export async function getActivityMeta(userId: string, ids: string[]) {
+  if (!ids.length) return [];
+  return db.select({ id: activities.id, notes: activities.notes, priority: activities.priority, dueDate: activities.dueDate })
+    .from(activities).where(and(eq(activities.userId, userId), inArray(activities.id, ids)));
+}
+
 export async function countDemo(userId: string) {
   const [s, a, t, sj] = await Promise.all([
     db.$count(recurringSeries, and(eq(recurringSeries.userId, userId), eq(recurringSeries.isDemo, true))),

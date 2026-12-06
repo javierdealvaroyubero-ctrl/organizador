@@ -1,24 +1,24 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { savePreferences, setCategoryColor, setSubjectColor } from "@/app/actions";
+import { savePlanning, savePreferences, setCategoryColor, setSubjectColor } from "@/app/actions";
 import { formatMinutes } from "@/lib/dates";
 import { useHydrated } from "./useHydrated";
+import { useSettle } from "./useSettle";
 
 export function PreferencesForm({ prefs }: { prefs: { dayStartMin: number; dayEndMin: number; slotMinutes: number } }) {
   const [v, setV] = useState(prefs);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, setPending] = useState(false);
   const ready = useHydrated();
-  const router = useRouter();
+  const settle = useSettle();
   const update = async (patch: Partial<typeof v>) => {
     const prev = v, next = { ...v, ...patch };
     setV(next);
     setPending(true);
     try {
       const r = await savePreferences({ ...next, slotMinutes: next.slotMinutes as 15 | 30 | 60 });
-      if (r.ok) { setMsg({ ok: true, text: r.message ?? "Guardado." }); router.refresh(); }
+      if (r.ok) { setMsg({ ok: true, text: r.message ?? "Guardado." }); settle(); }
       else { setV(prev); setMsg({ ok: false, text: r.error }); }
     } catch { setV(prev); setMsg({ ok: false, text: "No se ha podido guardar. Inténtalo de nuevo." }); }
     finally { setPending(false); }
@@ -51,7 +51,7 @@ export function PreferencesForm({ prefs }: { prefs: { dayStartMin: number; dayEn
 export function ColorList({ items, kind }: { items: { id: string; name: string; color: string }[]; kind: "category" | "subject" }) {
   const [error, setError] = useState<string | null>(null);
   const ready = useHydrated();
-  const router = useRouter();
+  const settle = useSettle();
   if (!items.length) return <p className="text-sm text-muted">Todavía no hay asignaturas. Se crean en Estudios (Fase 4) o con los datos de demostración.</p>;
   return (
     <>
@@ -59,12 +59,86 @@ export function ColorList({ items, kind }: { items: { id: string; name: string; 
         {items.map((it) => (
           <label key={it.id} className="flex cursor-pointer items-center gap-2.5 rounded-[10px] border border-line px-2.5 py-2 text-[13.5px]">
             <input type="color" disabled={!ready} defaultValue={it.color} aria-label={`Color de ${it.name}`} className="size-[30px] cursor-pointer border-0 bg-transparent p-0"
-              onChange={async (e) => { const c = e.target.value; try { const r = kind === "category" ? await setCategoryColor(it.id, c) : await setSubjectColor(it.id, c); setError(r.ok ? null : r.error); if (r.ok) router.refresh(); } catch { setError("No se ha podido guardar el color."); } }} />
+              onChange={async (e) => { const c = e.target.value; try { const r = kind === "category" ? await setCategoryColor(it.id, c) : await setSubjectColor(it.id, c); setError(r.ok ? null : r.error); if (r.ok) settle(); } catch { setError("No se ha podido guardar el color."); } }} />
             {it.name}
           </label>
         ))}
       </div>
       {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
     </>
+  );
+}
+
+type Win = { weekday: number; startMin: number; endMin: number };
+const DAYS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+
+/** Disponibilidad para el planificador: franjas por día, descanso entre actividades y máximo diario. */
+export function PlanningForm({ windows, breakMin, maxPlannedMinPerDay, dayStartMin, dayEndMin }: {
+  windows: Win[]; breakMin: number; maxPlannedMinPerDay: number; dayStartMin: number; dayEndMin: number;
+}) {
+  const [ws, setWs] = useState<Win[]>(windows);
+  const [brk, setBrk] = useState(breakMin);
+  const [max, setMax] = useState(maxPlannedMinPerDay);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pending, setPending] = useState(false);
+  const ready = useHydrated();
+  const settle = useSettle();
+  const toMin = (v: string) => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(v);
+    if (!m) return null;
+    const x = Number(m[1]) * 60 + Number(m[2]);
+    return x < dayStartMin && dayEndMin > 1440 ? x + 1440 : x;
+  };
+  const update = (i: number, patch: Partial<Win>) => setWs((s) => s.map((w, j) => (j === i ? { ...w, ...patch } : w)));
+  const save = async () => {
+    setPending(true);
+    try {
+      const r = await savePlanning({ windows: ws, breakMin: brk, maxPlannedMinPerDay: max });
+      setMsg(r.ok ? { ok: true, text: r.message ?? "Guardado." } : { ok: false, text: r.error });
+      if (r.ok) settle();
+    } catch { setMsg({ ok: false, text: "No se ha podido guardar. Inténtalo de nuevo." }); }
+    finally { setPending(false); }
+  };
+  const sel = "input w-auto h-9 text-[13px]";
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-[13px] text-muted">El planificador solo coloca actividades dentro de estas franjas, sin pisar tu horario fijo ni lo que ya tengas.</p>
+      <div className="flex flex-col divide-y divide-line">
+        {DAYS.map((name, d) => (
+          <div key={d} className="flex flex-wrap items-center gap-2 py-2">
+            <span className="w-24 text-sm font-medium">{name}</span>
+            {ws.map((w, i) => w.weekday !== d ? null : (
+              <span key={i} className="flex items-center gap-1 rounded-xl bg-[#f4f4f7] py-1 pr-1 pl-2 text-[13px]">
+                <input type="time" step={900} className="input h-8 w-[104px] px-2 text-[13px]" aria-label={`${name}: desde`} value={formatMinutes(w.startMin)}
+                  onChange={(e) => { const m = toMin(e.target.value); if (m != null) update(i, { startMin: m }); }} />
+                –
+                <input type="time" step={900} className="input h-8 w-[104px] px-2 text-[13px]" aria-label={`${name}: hasta`} value={formatMinutes(w.endMin)}
+                  onChange={(e) => { const m = toMin(e.target.value); if (m != null) update(i, { endMin: m }); }} />
+                <button type="button" className="flex size-7 items-center justify-center rounded-lg text-[#8a8d97] hover:bg-white" aria-label={`Quitar franja del ${name.toLowerCase()}`}
+                  onClick={() => setWs((s) => s.filter((_, j) => j !== i))}>×</button>
+              </span>
+            ))}
+            {!ws.some((w) => w.weekday === d) && <span className="text-[13px] text-muted">No disponible</span>}
+            <button type="button" className="btn h-8 text-xs" onClick={() => setWs((s) => [...s, { weekday: d, startMin: 17 * 60, endMin: 19 * 60 }])} aria-label={`Añadir franja el ${name.toLowerCase()}`}>+ Franja</button>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-4">
+        <label className="flex items-center gap-2 text-sm">Descanso entre actividades
+          <select className={sel} value={brk} onChange={(e) => setBrk(Number(e.target.value))}>
+            {[0, 5, 10, 15, 20, 30].map((m) => <option key={m} value={m}>{m ? `${m} min` : "Sin descanso"}</option>)}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm">Máximo planificado al día
+          <select className={sel} value={max} onChange={(e) => setMax(Number(e.target.value))}>
+            {[60, 90, 120, 150, 180, 210, 240, 300, 360, 420, 480].map((m) => <option key={m} value={m}>{m % 60 ? `${Math.floor(m / 60)} h 30 min` : `${m / 60} h`}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="flex items-center gap-3">
+        <button className="btn btn-primary" disabled={!ready || pending} onClick={save}>{pending ? "Guardando…" : "Guardar planificación"}</button>
+        <p role="status" className={msg?.ok ? "text-xs text-emerald-700" : "text-xs text-red-700"}>{msg?.text}</p>
+      </div>
+    </div>
   );
 }

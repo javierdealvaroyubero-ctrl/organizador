@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import clsx from "clsx";
 import { addTask, toggleTask } from "@/app/actions";
 import { useHydrated } from "./useHydrated";
+import { useSettle } from "./useSettle";
 
 type Task = { id: string; title: string; priority: "alta" | "media" | "baja"; done: boolean };
 
@@ -26,18 +26,20 @@ export function CheckBox({ checked, onClick, label }: { checked: boolean; onClic
   );
 }
 
-export function QuickAddTask() {
+export function QuickAddTask({ activityId, dueDate, label = "Nueva tarea", placeholder = "Añadir una tarea rápida y pulsar Intro" }: {
+  activityId?: string; dueDate?: string; label?: string; placeholder?: string;
+} = {}) {
   const [title, setTitle] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, setPending] = useState(false);
   const ready = useHydrated();
-  const router = useRouter();
+  const settle = useSettle();
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setPending(true);
     try {
-      const r = await addTask({ title });
-      if (r.ok) { setTitle(""); setMsg({ ok: true, text: r.message ?? "Hecho." }); router.refresh(); }
+      const r = await addTask({ title, activityId, dueDate });
+      if (r.ok) { setTitle(""); setMsg({ ok: true, text: r.message ?? "Hecho." }); settle(); }
       else setMsg({ ok: false, text: r.error });
     } catch { setMsg({ ok: false, text: "No se ha podido guardar. Revisa la conexión e inténtalo de nuevo." }); }
     finally { setPending(false); }
@@ -45,7 +47,7 @@ export function QuickAddTask() {
   return (
     <form onSubmit={submit} className="flex w-full max-w-md flex-col gap-1">
       <div className="flex gap-2">
-        <input className="input" placeholder="Añadir una tarea rápida y pulsar Intro" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Nueva tarea" />
+        <input className="input" placeholder={placeholder} value={title} onChange={(e) => setTitle(e.target.value)} aria-label={label} />
         <button className="btn btn-primary h-10" disabled={pending || !ready}>{pending ? "Añadiendo…" : "Añadir"}</button>
       </div>
       <p role="status" className={clsx("min-h-4 text-xs", msg?.ok ? "text-emerald-700" : "text-red-700")}>{msg?.text}</p>
@@ -56,7 +58,7 @@ export function QuickAddTask() {
 export function TaskList({ tasks }: { tasks: Task[] }) {
   const [items, setItems] = useState(tasks);
   const [error, setError] = useState<string | null>(null);
-  const router = useRouter();
+  const settle = useSettle();
   useEffect(() => setItems(tasks), [tasks]);
   if (!items.length) return <p className="text-sm text-muted">Sin tareas. Añade una arriba.</p>;
   const toggle = async (t: Task) => {
@@ -69,7 +71,7 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
       setItems((s) => s.map((x) => (x.id === t.id ? { ...x, done: t.done } : x))); // se deshace si falla
       setError(e instanceof Error && e.message ? e.message : "No se ha podido guardar.");
     }
-    router.refresh();
+    settle();
   };
   return (
     <div className="flex flex-col gap-2.5">

@@ -1,15 +1,52 @@
-import { getCategories, getOccurrences, getPreferences, getSubjects, getUserId } from "@/lib/data";
-import { addDays, isISODate, startOfWeek, todayISO } from "@/lib/dates";
-import { WeekView } from "@/components/WeekView";
+import {
+  getActivityMeta, getAllDay, getBacklog, getCategories, getDayTasks, getMarkers, getOccurrences, getPreferences,
+  getSeriesInfo, getSubjects, getTasksForActivities, getUserId,
+} from "@/lib/data";
+import { addDays, isISODate, parseISO, startOfWeek, todayISO } from "@/lib/dates";
+import { CalendarApp, type View } from "@/components/calendar/CalendarApp";
 
 export const dynamic = "force-dynamic";
 
-export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ semana?: string }> }) {
-  const { semana } = await searchParams;
+const VIEWS: View[] = ["dia", "semana", "mes", "año"];
+
+/** Rango de fechas que necesita cada vista. */
+function rangeFor(view: View, anchor: string): [string, string] {
+  if (view === "dia") return [anchor, anchor];
+  if (view === "semana") { const m = startOfWeek(anchor); return [m, addDays(m, 6)]; }
+  if (view === "año") return [`${anchor.slice(0, 4)}-01-01`, `${anchor.slice(0, 4)}-12-31`];
+  const first = anchor.slice(0, 7) + "-01";
+  const next = parseISO(first); next.setUTCMonth(next.getUTCMonth() + 1);
+  const last = addDays(next.toISOString().slice(0, 10), -1);
+  return [startOfWeek(first), addDays(startOfWeek(last), 6)];
+}
+
+export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ vista?: string; fecha?: string; semana?: string }> }) {
+  const sp = await searchParams;
   const today = todayISO();
-  const anchor = semana && isISODate(semana) ? semana : today;
-  const mon = startOfWeek(anchor);
+  const view: View = VIEWS.includes(sp.vista as View) ? (sp.vista as View) : "semana";
+  const raw = sp.fecha ?? sp.semana;
+  const anchor = raw && isISODate(raw) ? raw : today;
+  const [from, to] = rangeFor(view, anchor);
   const userId = await getUserId();
-  const [prefs, cats, subjects, occ] = await Promise.all([getPreferences(userId), getCategories(userId), getSubjects(userId), getOccurrences(userId, mon, addDays(mon, 6))]);
-  return <WeekView monday={mon} today={today} prefs={prefs} categories={cats} subjects={subjects} occurrences={occ} />;
+
+  const [prefs, categories, subjects, backlog, allDay] = await Promise.all([
+    getPreferences(userId), getCategories(userId), getSubjects(userId), getBacklog(userId), getAllDay(userId, from, to),
+  ]);
+  // En la vista de año solo hacen falta los marcadores (exámenes, viajes, festivos)
+  const occurrences = view === "año" ? [] : await getOccurrences(userId, from, to);
+  const activityIds = occurrences.filter((o) => o.source === "activity").map((o) => o.key);
+  const seriesIds = [...new Set(occurrences.map((o) => o.seriesId).filter((x): x is string => !!x))];
+  const [tasks, dayTasks, activityMeta, series, markers] = await Promise.all([
+    getTasksForActivities(userId, activityIds),
+    view === "dia" ? getDayTasks(userId, anchor, activityIds) : Promise.resolve([]),
+    getActivityMeta(userId, activityIds),
+    getSeriesInfo(userId, seriesIds),
+    view === "año" ? getMarkers(userId, from, to) : Promise.resolve([]),
+  ]);
+
+  return (
+    <CalendarApp view={view} anchor={anchor} today={today} prefs={prefs} categories={categories} subjects={subjects}
+      occurrences={occurrences} allDay={allDay} tasks={tasks} dayTasks={dayTasks} activityMeta={activityMeta} series={series} markers={markers}
+      backlog={backlog.map((b) => ({ id: b.id, title: b.title, categoryId: b.categoryId, subjectId: b.subjectId, durationMin: b.durationMin, priority: b.priority, dueDate: b.dueDate }))} />
+  );
 }

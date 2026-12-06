@@ -1,11 +1,12 @@
 import "server-only";
-import { and, eq, gte, inArray, like } from "drizzle-orm";
+import { and, eq, gte, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { getOccurrences } from "@/lib/data";
 import { addDays, formatMinutes, isISODate, longDate, weekday } from "@/lib/dates";
 import { seriesOccursOn } from "@/lib/occurrences";
 import { Recorder, type Tx } from "./changes";
+import { cancelClassesOn, holidayDays, holidayMap, reapplyHolidays, restoreClassesOn } from "./holidays";
 
 /**
  * Servicios del calendario: la ÚNICA puerta para cambiar actividades y series.
@@ -201,6 +202,14 @@ export async function updateActivity(userId: string, id: string, patch: Activity
       allDay: next.allDay, endDate: next.allDay ? next.endDate : null, priority: next.priority,
       dueDate: next.dueDate, notes: next.notes,
     }).where(eq(activities.id, id)).returning();
+    // Festivo movido, alargado o cambiado de categoría: las clases canceladas siguen a sus días.
+    const festId = (await rec.tx.select({ id: categories.id }).from(categories).where(and(eq(categories.userId, userId), eq(categories.key, "festivo"))))[0]?.id;
+    const isFest = (x: typeof cur) => x.allDay && !!x.date && x.categoryId === festId;
+    if ((isFest(cur) || isFest(row)) && (cur.date !== row.date || cur.endDate !== row.endDate || cur.categoryId !== row.categoryId || cur.allDay !== row.allDay)) {
+      const days = [...(isFest(cur) ? holidayDays(cur.date!, cur.endDate) : []), ...(isFest(row) ? holidayDays(row.date!, row.endDate) : [])];
+      await restoreClassesOn(rec.tx, userId, days, rec);
+      await reapplyHolidays(rec.tx, userId, days, rec);
+    }
     const moved = cur.date !== row.date || cur.startMin !== row.startMin;
     const summary = !moved ? `Editada «${row.title}»`
       : row.date ? `Movida «${row.title}» al ${when(row.date, row.allDay ? null : row.startMin)}`
@@ -214,22 +223,16 @@ export async function deleteActivity(userId: string, id: string, source = "usuar
     const a = await ownActivity(rec.tx, userId, id);
     // Al borrar un festivo se recuperan las clases que había cancelado.
     let restored = 0;
-    if (a.allDay && a.date && (await categoryKey(rec.tx, a.categoryId)) === "festivo") {
-      const exc = await rec.tx.select({ id: seriesExceptions.id }).from(seriesExceptions)
-        .innerJoin(recurringSeries, eq(recurringSeries.id, seriesExceptions.seriesId))
-        .where(and(eq(recurringSeries.userId, userId), eq(seriesExceptions.originalDate, a.date), eq(seriesExceptions.kind, "cancel"), like(seriesExceptions.reason, "Festivo%")));
-      for (const e of exc) {
-        await rec.before("seriesExceptions", { id: e.id });
-        await rec.tx.delete(seriesExceptions).where(eq(seriesExceptions.id, e.id));
-      }
-      restored = exc.length;
-    }
+    const fest = a.allDay && a.date && (await categoryKey(rec.tx, a.categoryId)) === "festivo";
+    const days = fest ? holidayDays(a.date!, a.endDate) : [];
+    if (fest) restored = await restoreClassesOn(rec.tx, userId, days, rec);
     // Las tareas ligadas no se borran: se quedan sin actividad (y se recuperan al deshacer).
     const linked = await rec.tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.activityId, id));
     for (const t of linked) await rec.before("tasks", { id: t.id });
     await rec.before("activities", { id });
     await rec.tx.delete(activities).where(eq(activities.id, id));
-    const extra = restored ? ` y recuperadas ${restored} clases` : "";
+    if (fest) restored -= await reapplyHolidays(rec.tx, userId, days, rec); // otro festivo que cubra esos días
+    const extra = restored ? ` y recuperadas ${restored === 1 ? "1 clase" : `${restored} clases`}` : "";
     return { summary: `Eliminada «${a.title}»${extra}`, check: [] };
   });
 }
@@ -243,10 +246,13 @@ export async function createSeries(userId: string, input: SeriesInput, source = 
     await checkRefs(rec.tx, userId, s.categoryId, s.subjectId);
     const [row] = await rec.tx.insert(recurringSeries).values({ ...s, userId }).returning();
     rec.created("recurringSeries", { id: row.id });
+    // Una clase nueva tampoco hay los días que ya están marcados como festivo.
+    const offs = await cancelClassesOn(rec.tx, userId, await holidayMap(rec.tx, userId), { rec, seriesIds: [row.id] });
     const days = s.weekdays.map((d) => ["lunes", "martes", "miércoles", "jueves", "viernes", "sábados", "domingos"][d]);
     const first = firstOccurrence(row);
+    const note = offs ? ` (sin clase en ${offs === 1 ? "1 festivo" : `${offs} festivos`})` : "";
     return {
-      summary: `Creada «${row.title}»: ${days.join(", ")} a las ${formatMinutes(row.startMin)}`,
+      summary: `Creada «${row.title}»: ${days.join(", ")} a las ${formatMinutes(row.startMin)}${note}`,
       id: row.id, check: first ? [{ key: `${row.id}@${first}`, date: first }] : [],
     };
   });
@@ -353,6 +359,8 @@ export async function editOccurrence(
         rec.created("seriesCompletions", { seriesId: targetId, originalDate: cp.originalDate });
       }
     }
+    // Si ahora cae en días nuevos que son festivo (o pasa a ser una clase), esos días no hay clase.
+    await cancelClassesOn(rec.tx, userId, await holidayMap(rec.tx, userId), { rec, seriesIds: [targetId] });
     const firstNew = firstOccurrence({ weekdays, startsOn: split, endsOn: rule.endsOn });
     return {
       summary: `Cambiada «${rule.title}» desde el ${when(split, null)} en adelante`,
@@ -439,14 +447,7 @@ export async function markHoliday(userId: string, date: string, name?: string | 
     const existing = await rec.tx.select({ id: activities.id }).from(activities)
       .where(and(eq(activities.userId, userId), eq(activities.categoryId, fest.id), eq(activities.date, date)));
     if (existing.length) throw new UserError("Ese día ya está marcado como festivo.");
-    const series = school ? await rec.tx.select().from(recurringSeries).where(and(eq(recurringSeries.userId, userId), eq(recurringSeries.categoryId, school.id))) : [];
-    let n = 0;
-    for (const s of series.filter((x) => seriesOccursOn(x, date))) {
-      const exc = await exceptionFor(rec.tx, s.id, date);
-      if (exc?.kind === "cancel") continue;
-      await cancelIn(rec, s.id, date, `Festivo: ${label}`);
-      n++;
-    }
+    const n = school ? await cancelClassesOn(rec.tx, userId, new Map([[date, label]]), { rec }) : 0;
     const [row] = await rec.tx.insert(activities).values({ userId, title: label, categoryId: fest.id, kind: "puntual", date, allDay: true, durationMin: 60 }).returning();
     rec.created("activities", { id: row.id });
     const classes = n === 1 ? "1 clase" : `${n} clases`;

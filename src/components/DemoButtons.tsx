@@ -1,25 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { clearDemo, loadDemo } from "@/app/actions";
 import { useHydrated } from "./useHydrated";
+import { useSettle } from "./useSettle";
 
 export function LoadDemoButton() {
   const [pending, setPending] = useState(false);
   const ready = useHydrated();
-  const router = useRouter();
-  return <button className="btn btn-primary" disabled={pending || !ready} onClick={async () => { setPending(true); await loadDemo(); setPending(false); router.refresh(); }}>{pending ? "Cargando…" : "Cargar datos de demostración"}</button>;
+  const settle = useSettle();
+  return <button className="btn btn-primary" disabled={pending || !ready} onClick={async () => { setPending(true); await loadDemo(); setPending(false); settle(); }}>{pending ? "Cargando…" : "Cargar datos de demostración"}</button>;
 }
 
 export function DemoControls({ count }: { count: number }) {
   const [pending, setPending] = useState(false);
-  const router = useRouter();
+  const settle = useSettle();
   const run = async (fn: () => Promise<{ ok: boolean; message?: string; error?: string }>) => {
     setPending(true);
     try { const r = await fn(); setMsg(r.ok ? r.message ?? null : r.error ?? "No se ha podido guardar."); }
     catch { setMsg("No se ha podido conectar. Inténtalo de nuevo."); }
-    finally { setPending(false); setConfirm(false); router.refresh(); }
+    finally { setPending(false); setConfirm(false); settle(); }
   };
   const [confirm, setConfirm] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);

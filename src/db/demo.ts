@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "./index";
 import { addDays, startOfWeek } from "@/lib/dates";
+import { cancelClassesOn, holidayMap } from "@/server/holidays";
 
 const { categories, subjects, recurringSeries, seriesExceptions, activities, tasks, goals } = schema;
 
@@ -82,6 +83,8 @@ export async function loadDemoData(userId: string, today: string) {
       { level: "semanal" as const, title: "Estudiar 10 horas", measurable: true, target: "10", unit: "h" },
       { level: "semanal" as const, title: "Completar 5 entrenamientos", measurable: true, target: "5", unit: "sesiones" },
     ].map((g) => ({ ...g, userId, periodStart: mon, isDemo: true })));
+    // Los festivos que ya tenías también cancelan las clases de la demo.
+    await cancelClassesOn(tx, userId, await holidayMap(tx, userId), { seriesIds: series.filter((s) => s.categoryId === cat("colegio")).map((s) => s.id) });
   });
 }
 

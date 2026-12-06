@@ -184,6 +184,37 @@ describe("festivos", () => {
     ok(await deleteActivity(userId, h.id!));
     expect((await occ(NEXT_MON)).find((o) => o.seriesId === mate.id)!.cancelled).toBe(false);
   });
+  it("una clase creada después del festivo tampoco hay ese día; deshacer la quita entera", async () => {
+    const h = ok(await markHoliday(userId, "2027-02-01", "Puente"));
+    const lengua = ok(await createSeries(userId, { title: "Lengua", categoryId: cat.colegio, weekdays: [0], startMin: 600, durationMin: 60, startsOn: "2027-01-25", locked: true }));
+    expect(lengua.message).toContain("sin clase en 1 festivo");
+    expect((await occ("2027-02-01")).find((o) => o.seriesId === lengua.id)).toMatchObject({ cancelled: true, cancelReason: "Festivo: Puente" });
+    expect((await occ("2027-02-08")).find((o) => o.seriesId === lengua.id)!.cancelled).toBe(false);
+    // Una actividad que no es clase no se cancela por el festivo
+    const otro = ok(await createSeries(userId, { title: "Guitarra", categoryId: cat.personal, weekdays: [0], startMin: 1000, durationMin: 60, startsOn: "2027-01-25" }));
+    expect((await occ("2027-02-01")).find((o) => o.seriesId === otro.id)!.cancelled).toBe(false);
+    expect((await undoChange(userId, otro.changeId!)).ok).toBe(true);
+    expect((await undoChange(userId, lengua.changeId!)).ok).toBe(true);
+    expect((await occ("2027-02-01")).some((o) => o.seriesId === lengua.id)).toBe(false);
+    ok(await deleteActivity(userId, h.id!));
+  });
+
+  it("mover o alargar un festivo mueve las clases canceladas; borrarlo las recupera todas", async () => {
+    const fis = ok(await createSeries(userId, { title: "Física", categoryId: cat.colegio, weekdays: [0, 1, 2, 3, 4], startMin: 720, durationMin: 60, startsOn: "2027-02-15", endsOn: "2027-03-31", locked: true }));
+    const state = async () => (await occ("2027-02-15", "2027-02-19")).filter((o) => o.seriesId === fis.id).map((o) => o.cancelled);
+    const h = ok(await markHoliday(userId, "2027-02-15", "Carnaval"));
+    expect(await state()).toEqual([true, false, false, false, false]);
+    ok(await updateActivity(userId, h.id!, { date: "2027-02-16", endDate: "2027-02-17" }));
+    expect(await state()).toEqual([false, true, true, false, false]);
+    const t = ok(await updateActivity(userId, h.id!, { title: "Carnaval (2 días)" }));
+    expect(await state()).toEqual([false, true, true, false, false]);
+    expect((await undoChange(userId, t.changeId!)).ok).toBe(true);
+    const del = ok(await deleteActivity(userId, h.id!));
+    expect(del.message).toContain("recuperadas 3 clases"); // 2 de Física y la Matemáticas del miércoles
+    expect(await state()).toEqual([false, false, false, false, false]);
+    expect((await undoChange(userId, del.changeId!)).ok).toBe(true);
+    expect(await state()).toEqual([false, true, true, false, false]);
+  });
 });
 
 describe("deshacer", () => {
