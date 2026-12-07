@@ -458,8 +458,8 @@ export async function markHoliday(userId: string, date: string, name?: string | 
     rec.created("activities", { id: row.id });
     const classes = n === 1 ? "1 clase" : `${n} clases`;
     return {
-      summary: `Festivo el ${when(date, null)}: canceladas ${classes}`,
-      message: `${longDate(date)} marcado como festivo. Canceladas ${classes} solo ese día; el horario escolar sigue igual el resto de semanas.`,
+      summary: n ? `Festivo el ${when(date, null)}: canceladas ${classes}` : `Festivo el ${when(date, null)}`,
+      message: n ? `${longDate(date)} marcado como festivo. Canceladas ${classes} solo ese día; el horario escolar sigue igual el resto de semanas.` : `${longDate(date)} marcado como festivo. No había clases ese día.`,
       id: row.id, check: [],
     };
   });

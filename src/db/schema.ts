@@ -391,6 +391,28 @@ export const trainingPlans = pgTable("training_plans", {
 }, (t) => [index().on(t.userId, t.createdAt)]);
 
 /**
+ * Acciones importantes que propone el asistente (borrar, festivos, reorganizar…): no se hacen hasta que
+ * la persona pulsa «Confirmar». Se vuelven a validar al confirmarlas.
+ */
+export const assistantActions = pgTable("assistant_actions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  conversationId: uuid("conversation_id").references(() => conversations.id, { onDelete: "cascade" }),
+  tool: text("tool").notNull(),
+  input: jsonb("input").notNull(),
+  /** Resumen claro de lo que se va a hacer (lo escribe la aplicación, no la IA) */
+  summary: text("summary").notNull(),
+  /** pendiente | en_curso | hecha | cancelada | fallida */
+  status: text("status").notNull().default("pendiente"),
+  result: text("result"),
+  changeId: uuid("change_id"),
+  /** Si ya se le ha contado a la IA cómo terminó (para el siguiente mensaje) */
+  reported: boolean("reported").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+}, (t) => [index().on(t.userId, t.conversationId)]);
+
+/**
  * Registro de cambios: guarda cómo estaban las filas antes de cada cambio para poder deshacerlo.
  * Lo usan la interfaz y, en la Fase 6, el asistente de IA.
  */

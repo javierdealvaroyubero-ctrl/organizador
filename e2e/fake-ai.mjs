@@ -42,18 +42,25 @@ function lastUserText(body) {
   return m.content.map((b) => (b.type === "text" ? b.text : b.type === "tool_result" ? "[resultado]" : "")).join(" ");
 }
 
+/** ¿El último mensaje trae resultados de herramientas? (entonces toca la respuesta final en texto) */
+function afterTool(body) {
+  const last = body.messages?.[body.messages.length - 1];
+  return !!last && last.role === "user" && Array.isArray(last.content) && last.content.some((b) => b.type === "tool_result");
+}
+
 /** Reglas sencillas para el asistente: frase → herramienta. */
 function toolCall(body) {
   const tools = new Set((body.tools ?? []).map((t) => t.name));
   const last = body.messages?.[body.messages.length - 1];
   if (!last || last.role !== "user") return null;
   if (Array.isArray(last.content) && last.content.some((b) => b.type === "tool_result")) return null; // tras el resultado: texto
-  const text = lastUserText(body).toLowerCase();
+  // Los avisos que añade la app al principio del mensaje no los ha escrito la persona.
+  const text = lastUserText(body).replace(/^\[Aviso de la aplicación[^\]]*\]\s*/, "").toLowerCase();
   const rules = [
     [/qué tengo|que tengo|agenda/, "consultar_agenda", () => ({ desde: new Date().toISOString().slice(0, 10), hasta: new Date().toISOString().slice(0, 10) })],
     [/añade una tarea|anade una tarea|apunta/, "crear_tarea", () => ({ titulo: (text.match(/tarea:?\s*(.+)$/)?.[1] ?? "Tarea del asistente").trim() })],
     [/borra la tarea|elimina la tarea/, "eliminar_tarea", () => ({ titulo: (text.match(/tarea:?\s*(.+)$/)?.[1] ?? "").trim() })],
-    [/festivo/, "marcar_festivo", () => ({ fecha: text.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? new Date().toISOString().slice(0, 10), nombre: "Festivo" })],
+    [/festivo/, "marcar_festivo", () => ({ fecha: text.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? new Date().toISOString().slice(0, 10), nombre: (text.match(/festivo:\s*(.+)$/)?.[1] ?? "Festivo").trim() })],
   ];
   for (const [re, name, input] of rules) if (re.test(text) && tools.has(name)) return { name, input: input() };
   return null;
@@ -73,6 +80,7 @@ export function startFakeAI(port = 3199) {
       const call = toolCall(body);
       if (fmt?.schema) content = [{ type: "text", text: JSON.stringify(sample(fmt.schema)) }];
       else if (call) content = [{ type: "text", text: "Voy a hacerlo." }, { type: "tool_use", id: `toolu_${Date.now()}`, name: call.name, input: call.input }];
+      else if (afterTool(body)) content = [{ type: "text", text: "Listo (respuesta de prueba)." }];
       else if (/Transcribe/.test(text)) content = [{ type: "text", text: "Apuntes transcritos de prueba: la fotosíntesis transforma la luz en energía química." }];
       else if (/<fragmento/.test(text)) content = [{ type: "text", text: "Respuesta de prueba basada en tu material [F1]." }];
       else content = [{ type: "text", text: "Respuesta de prueba de la IA. No aparece en tu material." }];

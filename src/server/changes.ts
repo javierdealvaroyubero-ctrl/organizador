@@ -33,7 +33,7 @@ export type TableName = keyof typeof TABLES;
 /** Clave de una fila: { id } o, en tablas sin id, sus columnas únicas ({ seriesId, originalDate }, { activityId, topicId }). */
 export type Entry = { table: TableName; key: Record<string, string>; before: Row | null };
 
-const TIMESTAMPS = ["createdAt", "doneAt"];
+const TIMESTAMPS = ["createdAt", "doneAt", "updatedAt", "completedAt", "resolvedAt", "appliedAt"];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const col = (table: TableName, name: string) => (TABLES[table] as any)[name];

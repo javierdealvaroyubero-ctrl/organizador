@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
-import { CalendarDays, MoreHorizontal, Sparkles, X } from "lucide-react";
+import { useCallback, useState } from "react";
+import { CalendarDays, MoreHorizontal, Sparkles } from "lucide-react";
 import clsx from "clsx";
 import { NAV, MOBILE_MAIN } from "./nav";
+import { AssistantDrawer } from "./assistant/AssistantDrawer";
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -14,6 +15,7 @@ function isActive(pathname: string, href: string) {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [aiOpen, setAiOpen] = useState(false);
+  const closeAi = useCallback(() => setAiOpen(false), []);
   const [moreOpen, setMoreOpen] = useState(false);
   const more = NAV.filter((n) => !MOBILE_MAIN.includes(n.href));
   const moreActive = more.some((n) => isActive(pathname, n.href));
@@ -44,22 +46,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </button>
       )}
 
-      {aiOpen && (
-        <>
-          <button aria-label="Cerrar" onClick={() => setAiOpen(false)} className="fixed inset-0 z-40 bg-black/25" />
-          <aside aria-label="Asistente de IA" className="fixed inset-y-0 right-0 bottom-16 z-50 flex w-full flex-col bg-white shadow-2xl md:bottom-0 md:w-[410px]">
-            <div className="flex items-center gap-3 border-b border-line px-4 py-3.5">
-              <span className="flex size-8 items-center justify-center rounded-[10px] bg-brand-soft text-indigo-700"><Sparkles size={18} aria-hidden /></span>
-              <div className="flex-1"><div className="font-semibold">Asistente</div><div className="text-xs text-muted">Disponible en la Fase 6</div></div>
-              <button className="btn border-transparent px-2" onClick={() => setAiOpen(false)} aria-label="Cerrar asistente"><X size={18} /></button>
-            </div>
-            <div className="flex-1 p-5 text-sm leading-relaxed text-muted">
-              Aquí podrás escribir o dictar frases como «el lunes es festivo» o «organízame la semana».
-              El asistente consultará tus datos reales y te pedirá confirmación antes de cambios importantes.
-            </div>
-          </aside>
-        </>
-      )}
+      {aiOpen && <AssistantDrawer onClose={closeAi} />}
 
       <nav aria-label="Navegación" className="fixed inset-x-0 bottom-0 z-35 flex h-16 border-t border-line bg-white md:hidden">
         {NAV.filter((n) => MOBILE_MAIN.includes(n.href)).map(({ href, label, icon: Icon }) => (

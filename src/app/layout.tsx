@@ -13,6 +13,8 @@ export const metadata: Metadata = {
   formatDetection: { telephone: false },
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#4f46e5" };
+/** El asistente se abre desde cualquier pantalla y la IA puede tardar al encadenar varias consultas. */
+export const maxDuration = 300;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
