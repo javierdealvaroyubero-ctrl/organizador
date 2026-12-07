@@ -161,4 +161,24 @@ describe("acciones que necesitan confirmación", () => {
     expect(occ.find((o) => o.date === day)?.cancelled).toBe(true);
     expect(occ.find((o) => o.date === addDays(day, 7))?.cancelled).toBe(false);
   });
+
+  it("crear algo que se solapa o una actividad que se repite pide confirmación; sin solape se hace al momento", async () => {
+    const [conv] = await db.insert(schema.conversations).values({ userId, scope: "asistente", title: "prueba", messages: [] }).returning();
+    const ctx = { userId, conversationId: conv.id, today: todayISO() };
+    const day = addDays(startOfWeek(todayISO()), 7 * 45 + 3);
+    const first = await runTool(ctx, "crear_actividad", { titulo: "Dentista prueba", categoria: "personal", fecha: day, hora: "17:00", duracion_min: 60 });
+    expect(first.event?.type).toBe("cambio");
+    const clash = await runTool(ctx, "crear_actividad", { titulo: "Cine prueba", categoria: "cita", fecha: day, hora: "17:30", duracion_min: 90 });
+    expect(clash.event?.type).toBe("confirmar");
+    expect(clash.event?.summary).toContain("se solapa con «Dentista prueba»");
+    expect((await getOccurrences(userId, day, day)).some((o) => o.title === "Cine prueba")).toBe(false);
+    ok(await confirmAction(userId, clash.event?.type === "confirmar" ? clash.event.actionId : ""));
+    expect((await getOccurrences(userId, day, day)).some((o) => o.title === "Cine prueba")).toBe(true);
+
+    const series = await runTool(ctx, "crear_actividad_repetida", { titulo: "Natación prueba", categoria: "entreno", dias_semana: [0, 2], hora: "19:00", duracion_min: 60, desde: day });
+    expect(series.event?.type).toBe("confirmar");
+    expect(series.event?.summary).toMatch(/cada lunes y miércoles de 19:00 a 20:00/);
+    const bad = await runTool(ctx, "crear_actividad_repetida", { titulo: "Mal", categoria: "entreno", dias_semana: [0], hora: "23:30", duracion_min: 600 });
+    expect(bad.isError).toBe(true); // se valida antes de proponerlo
+  });
 });

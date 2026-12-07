@@ -5,7 +5,7 @@ import { db, schema } from "@/db";
 /**
  * Registro de cambios con «deshacer».
  * Antes de tocar una fila se guarda cómo estaba; al deshacer se restauran las filas en orden inverso.
- * Lo usan la interfaz y, en la Fase 6, las herramientas del asistente (que nunca escriben SQL directo).
+ * Lo usan la interfaz y las herramientas del asistente (que nunca escriben SQL directo).
  */
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];

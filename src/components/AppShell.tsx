@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CalendarDays, MoreHorizontal, Sparkles } from "lucide-react";
 import clsx from "clsx";
 import { NAV, MOBILE_MAIN } from "./nav";
 import { AssistantDrawer } from "./assistant/AssistantDrawer";
+import { useSettle } from "./useSettle";
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -16,6 +17,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [aiOpen, setAiOpen] = useState(false);
   const closeAi = useCallback(() => setAiOpen(false), []);
+  // Tras cada clic se fuerzan un par de renderizados: con React 19.1 una navegación o una actualización del servidor
+  // a veces se quedaba en espera hasta la siguiente interacción (ver useSettle). Quitar al actualizar Next/React.
+  const settle = useSettle();
+  useEffect(() => {
+    const onClick = () => settle();
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [settle]);
   const [moreOpen, setMoreOpen] = useState(false);
   const more = NAV.filter((n) => !MOBILE_MAIN.includes(n.href));
   const moreActive = more.some((n) => isActive(pathname, n.href));

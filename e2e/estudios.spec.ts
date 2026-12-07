@@ -30,6 +30,7 @@ test("asignatura completa: temas, examen con temario, material PDF y herramienta
   await exam.getByRole("button", { name: "Guardar examen" }).click();
   await expect(toast(page)).toContainText(`Examen «Examen de ${name}» añadido al calendario`);
   await expect(page.getByText("Entra: Tema 2: Plantas")).toBeVisible();
+  await toast(page).getByRole("button", { name: "Cerrar aviso" }).click(); // en el móvil el aviso tapa el botón
   await page.getByRole("button", { name: "Planificar el estudio" }).click();
   await page.getByRole("button", { name: "Repartir" }).click();
   await expect(toast(page)).toContainText("bloques de estudio");

@@ -8,6 +8,7 @@ import { correctAction, exercisesAction, explainAction, makeQuizAction, summariz
 import type { ToolResult } from "@/server/study/tools";
 import { fieldLabel } from "../Panel";
 import { useHydrated } from "../useHydrated";
+import { useSettle } from "../useSettle";
 import { TopicPicker } from "./SubjectApp";
 import type { MaterialRow } from "./MaterialTab";
 
@@ -28,6 +29,7 @@ const TYPE_LABEL = { test: "Tipo test", verdadero_falso: "Verdadero/falso", resp
 export function AiTools({ subjectId, topics, materials, mistakes }: { subjectId: string; topics: { id: string; name: string }[]; materials: MaterialRow[]; mistakes: Mistake[] }) {
   const ready = useHydrated();
   const router = useRouter();
+  const settle = useSettle(); // la navegación tras la acción a veces se quedaba en espera (ver useSettle)
   const [tool, setTool] = useState<Tool>("resumen");
   const [topicIds, setTopicIds] = useState<string[]>([]);
   const [materialIds, setMaterialIds] = useState<string[]>([]);
@@ -51,7 +53,7 @@ export function AiTools({ subjectId, topics, materials, mistakes }: { subjectId:
     setError(null);
     try {
       const r = await fn();
-      if (r.ok) router.push(`/estudios/${subjectId}/item/${r.id}`);
+      if (r.ok) { router.push(`/estudios/${subjectId}/item/${r.id}`); settle(); }
       else setError(r.error);
     } catch {
       setError("No se ha podido completar. Revisa la conexión e inténtalo de nuevo.");

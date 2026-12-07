@@ -9,6 +9,7 @@ import { deleteStudyItemAction, makeQuizAction, submitAnswersAction } from "@/ap
 import type { QuizQuestion, QuizResult } from "@/server/study/tools";
 import type { Source } from "@/server/study/context";
 import { Markdown } from "../Markdown";
+import { useSettle } from "../useSettle";
 import { PageHeader } from "../PageHeader";
 import { ConfirmButton } from "../Panel";
 import { useHydrated } from "../useHydrated";
@@ -47,6 +48,7 @@ export function StudyItemView({ subject, item }: { subject: { id: string; name: 
 function QuizView({ subjectId, item }: { subjectId: string; item: Item }) {
   const ready = useHydrated();
   const router = useRouter();
+  const settle = useSettle(); // la navegación tras la acción a veces se quedaba en espera (ver useSettle)
   const questions = (item.content.questions as QuizQuestion[]) ?? [];
   const exam = item.kind === "examen";
   const [answers, setAnswers] = useState<(number | string | null)[]>(() => item.result?.answers ?? questions.map(() => null));
@@ -60,7 +62,7 @@ function QuizView({ subjectId, item }: { subjectId: string; item: Item }) {
     setBusy(true); setError(null);
     try {
       const r = await submitAnswersAction(item.id, answers);
-      if (r.ok) router.refresh(); else setError(r.error);
+      if (r.ok) { router.refresh(); settle(); } else setError(r.error);
     } catch { setError("No se ha podido entregar. Revisa la conexión."); }
     finally { setBusy(false); }
   };
@@ -68,7 +70,7 @@ function QuizView({ subjectId, item }: { subjectId: string; item: Item }) {
     setBusy(true); setError(null);
     try {
       const r = await makeQuizAction({ subjectId, topicIds: item.topicIds, materialIds: [], n: Math.min(20, Math.max(5, result?.wrongConcepts.length ?? 5)), difficulty: "media", types: exam ? ((item.params.types as never) ?? ["test"]) : ["test"], mode: item.kind as "test" | "examen", focus: result?.wrongConcepts ?? [] });
-      if (r.ok) router.push(`/estudios/${subjectId}/item/${r.id}`); else setError(r.error);
+      if (r.ok) { router.push(`/estudios/${subjectId}/item/${r.id}`); settle(); } else setError(r.error);
     } catch { setError("No se ha podido generar. Revisa la conexión."); }
     finally { setBusy(false); }
   };

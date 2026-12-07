@@ -12,6 +12,7 @@ import type { RoutinePlan, WeekPlan } from "@/server/training/ai";
 import { Markdown } from "../Markdown";
 import { fieldLabel } from "../Panel";
 import { useHydrated } from "../useHydrated";
+import { useSettle } from "../useSettle";
 import { card, h2, NoSports, type Common, type PlanFull, type PlanSummary } from "./TrainingApp";
 
 const INT_CLS = { suave: "bg-emerald-50 text-emerald-800", moderada: "bg-amber-50 text-amber-900", alta: "bg-red-50 text-red-800" } as const;
@@ -19,6 +20,7 @@ const INT_CLS = { suave: "bg-emerald-50 text-emerald-800", moderada: "bg-amber-5
 export function Coach({ sports, run, busy, plans, plan, thisMonday }: Common & { plans: PlanSummary[]; plan: PlanFull | null; thisMonday: string }) {
   const ready = useHydrated();
   const router = useRouter();
+  const settle = useSettle(); // la navegación tras la acción a veces se quedaba en espera (ver useSettle)
   const [thinking, setThinking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const gyms = sports.filter((s) => s.kind === "gimnasio");
@@ -31,7 +33,7 @@ export function Coach({ sports, run, busy, plans, plan, thisMonday }: Common & {
     setError(null);
     try {
       const r = await fn();
-      if (r.ok) router.push(`/entrenamientos?tab=ia&plan=${r.id}`, { scroll: true });
+      if (r.ok) { router.push(`/entrenamientos?tab=ia&plan=${r.id}`, { scroll: true }); settle(); }
       else setError(r.error);
     } catch {
       setError("No se ha podido conectar. Revisa la conexión e inténtalo de nuevo.");

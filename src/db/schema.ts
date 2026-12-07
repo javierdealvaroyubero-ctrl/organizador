@@ -414,7 +414,7 @@ export const assistantActions = pgTable("assistant_actions", {
 
 /**
  * Registro de cambios: guarda cómo estaban las filas antes de cada cambio para poder deshacerlo.
- * Lo usan la interfaz y, en la Fase 6, el asistente de IA.
+ * Lo usan la interfaz y el asistente de IA.
  */
 export const changeLog = pgTable("change_log", {
   id: uuid("id").primaryKey().defaultRandom(),

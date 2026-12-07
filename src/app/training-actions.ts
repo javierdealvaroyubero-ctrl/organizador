@@ -26,8 +26,8 @@ export async function logSessionAction(...a: In<typeof logSession>): Promise<Cal
 export async function updateSessionAction(...a: In<typeof updateSession>): Promise<CalResult> { return guard((u) => updateSession(u, ...a)); }
 export async function deleteSessionAction(id: string): Promise<CalResult> { return guard((u) => deleteSession(u, id)); }
 
-export async function generateRoutinesAction(input: Parameters<typeof generateRoutines>[1]): Promise<PlanResult> { return guard((u) => generateRoutines(u, input, todayISO())); }
-export async function generateWeekPlanAction(input: Parameters<typeof generateWeekPlan>[1]): Promise<PlanResult> { return guard((u) => generateWeekPlan(u, input, todayISO())); }
+export async function generateRoutinesAction(input: Parameters<typeof generateRoutines>[1]): Promise<PlanResult> { return guard((u) => generateRoutines(u, input, todayISO()), false); }
+export async function generateWeekPlanAction(input: Parameters<typeof generateWeekPlan>[1]): Promise<PlanResult> { return guard((u) => generateWeekPlan(u, input, todayISO()), false); }
 export async function applyRoutinePlanAction(planId: string): Promise<CalResult> { return guard((u) => applyRoutinePlan(u, planId)); }
 export async function applyWeekPlanAction(planId: string, mode: "semana" | "cada_semana"): Promise<CalResult> { return guard((u) => applyWeekPlan(u, planId, mode)); }
 export async function deletePlanAction(planId: string) { return guard((u) => deletePlan(u, planId)); }

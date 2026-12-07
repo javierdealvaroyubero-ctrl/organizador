@@ -9,15 +9,29 @@ Aplicación de organización personal: calendario semanal, objetivos, estudios, 
 
 | Fase | Estado |
 |---|---|
-| 1. Estructura y diseño | Hecha: navegación, diseño, base de datos, calendario semanal (solo lectura), tareas, configuración, datos de demostración y pruebas |
-| 2. Calendario y planificación | Hecha, pendiente de tu aprobación: vistas de día, semana, mes y año; crear, arrastrar y cambiar la duración; series en varios días con «solo este día» o «este y los siguientes»; festivos; viajes; planificador semanal; disponibilidad; deshacer |
-| 3. Objetivos | Pendiente |
-| 4. Estudios | Pendiente |
-| 5. Entrenamientos | Pendiente |
-| 6. Asistente de IA | Pendiente |
-| 7. Pruebas y mejoras | Pendiente |
+| 1. Estructura y diseño | Hecha |
+| 2. Calendario y planificación | Hecha: vistas de día, semana, mes y año; crear, arrastrar y cambiar la duración; series con «solo este día» o «este y los siguientes»; festivos; viajes; planificador semanal; disponibilidad; deshacer |
+| 3. Objetivos | Hecha: diarios, semanales, mensuales y anuales; progreso calculado con datos reales (horas, sesiones, tareas o a mano); objetivos dentro de objetivos; revisión semanal |
+| 4. Estudios | Hecha: asignaturas, temas, exámenes con temario, material (PDF, Word, fotos, texto), resúmenes, tests, ejercicios, explicaciones y chat que cita tus apuntes |
+| 5. Entrenamientos | Hecha: deportes con sus medidas, ejercicios, rutinas, registro con series y descanso, historial, récords, progreso, recuperación muscular y plan con IA |
+| 6. Asistente de IA | Hecha: entiende frases («el lunes es festivo», «organízame la semana»), consulta tus datos y hace los cambios con funciones controladas; pide confirmación para lo importante; dictado por voz |
+| 7. Pruebas y mejoras | Hecha: estadísticas con datos reales, elección del modelo de IA y comprobación, copia de seguridad descargable, pruebas completas en escritorio y móvil |
 
 > Publicada en **https://organizador-9vhkez.vercel.app**. Pide correo y contraseña y es de una sola persona. En local no hay inicio de sesión.
+
+## Activar la IA (una sola vez)
+
+Todo funciona sin IA salvo el asistente y las herramientas de IA de Estudios y Entrenamientos. Para activarla, una de estas dos:
+
+1. **Vercel AI Gateway (recomendado, sin claves):** añade una tarjeta en https://vercel.com/javier-075a/~/ai-gateway?modal=add-credit-card. Vercel regala 5 $ de uso al mes. La app ya está conectada; no hay que tocar nada más.
+2. **Clave propia de Anthropic:** en Vercel → proyecto → Settings → Environment Variables, añade `ANTHROPIC_API_KEY` y vuelve a publicar.
+
+Después, en **Configuración → Inteligencia artificial**, pulsa **Comprobar la IA**. Ahí también se elige el modelo (Opus 5.5 por defecto; Sonnet 5.5 y Haiku 5.5 son más rápidos y baratos).
+
+### Cómo trabaja el asistente
+- La clave de la IA solo está en el servidor; nunca llega al navegador.
+- La IA no tiene acceso libre a la base de datos: solo puede usar funciones concretas (`src/server/assistant/tools.ts`) que validan los datos con los mismos servicios que la interfaz y solo ven los datos de tu cuenta.
+- Los cambios sencillos se hacen al momento y se deshacen con un botón. Borrar, marcar festivos, reorganizar la semana, crear horarios que se repiten, cambiar una serie «de aquí en adelante» o cualquier cambio que se solape con otra actividad quedan como **propuesta** con «Confirmar» / «Cancelar». El texto de la propuesta lo escribe la app (por ejemplo, cuántas clases se cancelarán), no la IA.
 
 ## En el móvil
 
@@ -56,8 +70,8 @@ Sin inicio de sesión configurado, la app publicada no se abre. La comprobación
 ## Pruebas
 
 ```bash
-pnpm test        # lógica y servicios: series, excepciones, conflictos, festivos, planificador, deshacer
-pnpm test:e2e    # interfaz en escritorio (1440×900) y móvil (Pixel 7)
+pnpm test        # lógica y servicios: series, festivos, planificador, deshacer, objetivos, estudios, entrenamientos, asistente
+pnpm test:e2e    # interfaz en escritorio (1440×900) y móvil (Pixel 7), con una IA falsa (no gasta nada)
 pnpm lint && pnpm typecheck
 ```
 
@@ -71,14 +85,18 @@ Créalas una vez con el mismo usuario que la principal, por ejemplo `createdb -O
 
 ```
 src/
-  app/            pantallas (una carpeta por apartado) y acciones del servidor (actions.ts, calendar-actions.ts)
-  components/     navegación, tareas, formularios
+  app/            pantallas (una carpeta por apartado), acciones del servidor (*-actions.ts) y rutas /api
+  components/     navegación, tareas, formularios, gráficas
     calendar/     calendario: rejilla de día y semana, mes, año, detalle, nueva actividad, planificador
+    goals/ study/ training/ assistant/   pantallas de cada apartado
   db/             esquema de la base de datos y datos de demostración
-  lib/            fechas, motor de series recurrentes y conflictos, planificador, colores, consultas
-  server/         servicios: la única vía para cambiar el calendario (los usará también el asistente de IA)
+  lib/            fechas, motor de series y conflictos, planificador, cálculos de objetivos, entrenos y estadísticas, consultas
+  server/         servicios: la única vía para cambiar datos (la interfaz y el asistente usan los mismos)
+    ai/           conexión con la IA (clave solo en el servidor)
+    assistant/    herramientas controladas del asistente y conversación
+    study/ training/   servicios y herramientas de IA de Estudios y Entrenamientos
 drizzle/          migraciones SQL
-e2e/              pruebas de interfaz
+e2e/              pruebas de interfaz (y la IA falsa: e2e/fake-ai.mjs)
 ```
 
 Reglas de diseño del código:
@@ -86,7 +104,7 @@ Reglas de diseño del código:
 - Las series recurrentes guardan la regla; las ocurrencias se calculan (`src/lib/occurrences.ts`). Cancelar o cambiar un día crea una excepción, no toca la serie.
 - Los solapes nunca se borran: se marcan como conflicto.
 - Todo dato de demostración lleva `is_demo = true`.
-- Los cambios del calendario pasan por `src/server/calendar.ts`: validan, guardan en una transacción, avisan de los solapes y anotan el cambio en `change_log` para poder deshacerlo. En la Fase 6 el asistente usará estas mismas funciones, no la base de datos directamente.
+- Los cambios del calendario pasan por `src/server/calendar.ts`: validan, guardan en una transacción, avisan de los solapes y anotan el cambio en `change_log` para poder deshacerlo. El asistente usa estas mismas funciones, no la base de datos directamente.
 - Toda tabla nueva debe activar RLS en su migración (en Supabase, sin RLS se podría leer con la clave pública). La prueba `src/server/security.test.ts` lo comprueba.
 - La app es de una sola persona: su cuenta lleva la marca `app_metadata.organizador = "owner"`, que solo se pone al crearla con el código de activación. Cualquier otra cuenta no tiene acceso.
 - Un festivo cancela solo las clases (categoría «Colegio») de sus días, también las que se creen después (`src/server/holidays.ts`). Quitarlo las recupera.

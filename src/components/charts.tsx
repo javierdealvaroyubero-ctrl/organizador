@@ -90,11 +90,12 @@ export function LineChart({ points, unit, name, target }: { points: Point[]; uni
   );
 }
 
-export function BarChart({ points, unit, name }: { points: Point[]; unit: string; name: string }) {
+export function BarChart({ points, unit, name, integer = false }: { points: Point[]; unit: string; name: string; integer?: boolean }) {
   const [hover, setHover] = useState<number | null>(null);
   if (!points.length) return null;
   const max = Math.max(1, ...points.map((p) => p.value));
-  const tks = ticks(0, max);
+  // Para contar cosas (tareas, sesiones) no tiene sentido una marca en 0,5.
+  const tks = integer ? ticks(0, max).filter(Number.isInteger) : ticks(0, max);
   const top = Math.max(max, tks[tks.length - 1]);
   const bw = (W - PAD.l - PAD.r) / points.length;
   const y = (v: number) => PAD.t + (1 - v / top) * (H - PAD.t - PAD.b);

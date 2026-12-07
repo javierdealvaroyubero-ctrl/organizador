@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { savePlanning, savePreferences, setCategoryColor, setSubjectColor } from "@/app/actions";
+import { checkAiAction, setAiModelAction } from "@/app/ai-settings-actions";
 import { formatMinutes } from "@/lib/dates";
 import { useHydrated } from "./useHydrated";
 import { useSettle } from "./useSettle";
@@ -52,7 +53,7 @@ export function ColorList({ items, kind }: { items: { id: string; name: string; 
   const [error, setError] = useState<string | null>(null);
   const ready = useHydrated();
   const settle = useSettle();
-  if (!items.length) return <p className="text-sm text-muted">Todavía no hay asignaturas. Se crean en Estudios (Fase 4) o con los datos de demostración.</p>;
+  if (!items.length) return <p className="text-sm text-muted">Todavía no hay asignaturas. Se crean en Estudios o con los datos de demostración.</p>;
   return (
     <>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2.5">
@@ -139,6 +140,46 @@ export function PlanningForm({ windows, breakMin, maxPlannedMinPerDay, dayStartM
         <button className="btn btn-primary" disabled={!ready || pending} onClick={save}>{pending ? "Guardando…" : "Guardar planificación"}</button>
         <p role="status" className={msg?.ok ? "text-xs text-emerald-700" : "text-xs text-red-700"}>{msg?.text}</p>
       </div>
+    </div>
+  );
+}
+
+/** Modelo de IA y comprobación de que la IA responde. */
+export function AiSettings({ model, models, setup }: { model: string; models: { id: string; label: string }[]; setup: string }) {
+  const ready = useHydrated();
+  const [value, setValue] = useState(model);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState<"modelo" | "prueba" | null>(null);
+  const change = async (m: string) => {
+    const prev = value;
+    setValue(m);
+    setBusy("modelo");
+    try {
+      const r = await setAiModelAction(m);
+      if (r.ok) setMsg({ ok: true, text: r.message });
+      else { setValue(prev); setMsg({ ok: false, text: r.error }); }
+    } catch { setValue(prev); setMsg({ ok: false, text: "No se ha podido guardar. Inténtalo de nuevo." }); } finally { setBusy(null); }
+  };
+  const check = async () => {
+    setBusy("prueba");
+    setMsg(null);
+    try {
+      const r = await checkAiAction();
+      setMsg(r.ok ? { ok: true, text: r.message } : { ok: false, text: r.error });
+    } catch { setMsg({ ok: false, text: "No se ha podido comprobar. Revisa la conexión." }); } finally { setBusy(null); }
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-muted">{setup}</p>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1 text-sm">Modelo de IA
+          <select className="input h-9 w-auto text-[13px]" disabled={!ready || busy != null} value={value} onChange={(e) => change(e.target.value)}>
+            {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+          </select>
+        </label>
+        <button type="button" className="btn h-9" disabled={!ready || busy != null} onClick={check}>{busy === "prueba" ? "Comprobando…" : "Comprobar la IA"}</button>
+      </div>
+      <p role="status" className={`min-h-4 text-sm ${msg?.ok === false ? "text-red-700" : "text-emerald-700"}`}>{busy === "modelo" ? "Guardando…" : msg?.text}</p>
     </div>
   );
 }

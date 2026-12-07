@@ -11,7 +11,11 @@ import {
 import { deleteStudyChat, studyChat, type ChatView } from "@/server/study/chat";
 import { guard } from "./guard";
 
-/** Acciones de Estudios para la interfaz: solo llaman a los servicios, que lo validan todo. */
+/**
+ * Acciones de Estudios para la interfaz: solo llaman a los servicios, que lo validan todo.
+ * Las herramientas de IA no refrescan la pantalla: al terminar se navega al resultado, que se carga de nuevo
+ * (refrescar y navegar a la vez a veces dejaba la navegación en espera).
+ */
 type In<F> = F extends (u: string, ...a: infer A) => unknown ? A : never;
 
 export async function createSubjectAction(...a: In<typeof createSubject>): Promise<CalResult> { return guard((u) => createSubject(u, ...a)); }
@@ -29,11 +33,11 @@ export async function readMaterialAction(id: string): Promise<CalResult> { retur
 export async function updateMaterialAction(id: string, patch: { title?: string; topicId?: string | null }): Promise<CalResult> { return guard((u) => updateMaterial(u, id, patch)); }
 export async function deleteMaterialAction(id: string): Promise<CalResult> { return guard((u) => deleteMaterial(u, id)); }
 
-export async function summarizeAction(...a: In<typeof summarize>): Promise<ToolResult> { return guard((u) => summarize(u, ...a)); }
-export async function makeQuizAction(...a: In<typeof makeQuiz>): Promise<ToolResult> { return guard((u) => makeQuiz(u, ...a)); }
-export async function exercisesAction(...a: In<typeof similarExercises>): Promise<ToolResult> { return guard((u) => similarExercises(u, ...a)); }
-export async function explainAction(...a: In<typeof explainConcept>): Promise<ToolResult> { return guard((u) => explainConcept(u, ...a)); }
-export async function correctAction(...a: In<typeof correctAnswer>): Promise<ToolResult> { return guard((u) => correctAnswer(u, ...a)); }
+export async function summarizeAction(...a: In<typeof summarize>): Promise<ToolResult> { return guard((u) => summarize(u, ...a), false); }
+export async function makeQuizAction(...a: In<typeof makeQuiz>): Promise<ToolResult> { return guard((u) => makeQuiz(u, ...a), false); }
+export async function exercisesAction(...a: In<typeof similarExercises>): Promise<ToolResult> { return guard((u) => similarExercises(u, ...a), false); }
+export async function explainAction(...a: In<typeof explainConcept>): Promise<ToolResult> { return guard((u) => explainConcept(u, ...a), false); }
+export async function correctAction(...a: In<typeof correctAnswer>): Promise<ToolResult> { return guard((u) => correctAnswer(u, ...a), false); }
 export async function submitAnswersAction(itemId: string, answers: (number | string | null)[]): Promise<ToolResult> { return guard((u) => submitAnswers(u, itemId, answers)); }
 export async function deleteStudyItemAction(id: string): Promise<ToolResult> { return guard((u) => deleteStudyItem(u, id)); }
 export async function studyChatAction(input: { subjectId: string; conversationId?: string | null; message: string }): Promise<{ ok: true; chat: ChatView } | { ok: false; error: string }> {

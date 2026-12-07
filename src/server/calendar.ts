@@ -10,7 +10,7 @@ import { cancelClassesOn, holidayDays, holidayMap, reapplyHolidays, restoreClass
 
 /**
  * Servicios del calendario: la ÚNICA puerta para cambiar actividades y series.
- * Los usan las acciones de la interfaz y, en la Fase 6, las herramientas del asistente.
+ * Los usan las acciones de la interfaz y las herramientas del asistente.
  * - Validan todo (Zod) y comprueban que lo que se toca es del usuario.
  * - Nunca borran ni sobrescriben otra actividad por un solape: lo devuelven como aviso.
  * - Cada cambio queda en el registro y se puede deshacer.

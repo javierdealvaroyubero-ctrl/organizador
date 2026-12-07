@@ -6,7 +6,7 @@ import { db, schema } from "@/db";
 import {
   getAllDay, getAvailability, getBacklog, getCategories, getOccurrences, getSubjects, getTasks,
 } from "@/lib/data";
-import { addDays, formatMinutes, isISODate, longDate, startOfWeek, weekday } from "@/lib/dates";
+import { addDays, DOW_LONG, formatMinutes, isISODate, longDate, startOfWeek, weekday } from "@/lib/dates";
 import { goalsWithProgress } from "@/lib/goal-data";
 import { LEVEL_LABEL, periodLabel, progressText } from "@/lib/goals";
 import { getExams } from "@/lib/study-data";
@@ -14,8 +14,8 @@ import { getRoutines, getSports, getTrainingOverview } from "@/lib/training-data
 import { durationLabel } from "@/lib/time";
 import { seriesOccursOn } from "@/lib/occurrences";
 import {
-  applyPlan, cancelOccurrence, createActivity, createSeries, deleteActivity, deleteSeries, editOccurrence, markHoliday, setDone,
-  updateActivity, type CalResult,
+  activityInput, applyPlan, cancelOccurrence, createActivity, createSeries, deleteActivity, deleteSeries, editOccurrence, markHoliday,
+  seriesInput, setDone, updateActivity, type ActivityInput, type ActivityPatch, type CalResult, type SeriesInput,
 } from "../calendar";
 import { createTask, deleteTask, setTaskDone, updateTask } from "../tasks";
 import { createGoal, deleteGoal, logGoalProgress } from "../goals";
@@ -120,6 +120,13 @@ async function describeTarget(userId: string, id: string) {
   const [a] = await db.select().from(activities).where(and(eq(activities.id, id), eq(activities.userId, userId)));
   if (!a) fail("No se ha encontrado esa actividad. Vuelve a consultar la agenda.");
   return { series: null, date: a.date, title: a.title, activity: a };
+}
+
+/** Lo que ya hay en el calendario a esa hora (sin contar la propia actividad ni lo cancelado). */
+async function overlaps(userId: string, date: string, startMin: number, durationMin: number, exceptKey?: string) {
+  const occ = await getOccurrences(userId, date, date);
+  return occ.filter((o) => !o.cancelled && o.key !== exceptKey && o.date === date && o.startMin < startMin + durationMin && startMin < o.startMin + o.durationMin)
+    .slice(0, 4).map((o) => `«${o.title}» (${hhmm(o.startMin)}–${hhmm(o.startMin + o.durationMin)})`);
 }
 
 /** Resultado de un servicio → texto para la IA y evento para el chat (con el resumen completo del registro de cambios). */
@@ -313,7 +320,7 @@ const TOOLS: Def[] = [
   }),
   def({
     name: "crear_actividad", kind: "cambiar",
-    description: "Crea una actividad en el calendario: con día y hora (puntual), de día completo (viaje, evento) o planificable (sin hora: va a «Por planificar» para que el planificador la coloque). Categorías habituales: colegio, estudio, entreno, ocio, personal, examen, viaje, festivo.",
+    description: "Crea una actividad en el calendario: con día y hora (puntual), de día completo (viaje, evento) o planificable (sin hora: va a «Por planificar» para que el planificador la coloque). Usa una de las categorías de la lista del contexto (clave o nombre).",
     input: z.object({
       titulo: z.string(), categoria: z.string().describe("Clave o nombre de la categoría"),
       fecha: fecha("Día").optional(), hora: hora("Hora de inicio").optional(), duracion_min: z.number().int().min(5).max(16 * 60).optional(),
@@ -322,31 +329,49 @@ const TOOLS: Def[] = [
       fecha_limite: fecha("Fecha límite de una planificable").optional(), prioridad: prioridad.optional(),
       asignatura: z.string().optional(), notas: z.string().optional(),
     }),
-    run: async ({ userId }, i) => {
+    run: async (ctx, i) => {
+      const { userId } = ctx;
       const date = checkDate(i.fecha), start = parseHour(i.hora);
       const allDay = !!i.todo_el_dia;
       const plan = !allDay && (i.planificable || start == null);
-      return changed(await createActivity(userId, {
+      const input: ActivityInput = {
         title: i.titulo, categoryId: await categoryId(userId, i.categoria), subjectId: await subjectId(userId, i.asignatura),
         kind: plan ? "planificable" : "puntual", date: allDay ? date : plan ? (start != null ? date : null) : date, startMin: allDay ? null : start,
         durationMin: i.duracion_min ?? 60, allDay, endDate: allDay ? checkDate(i.fecha_fin) : null,
         priority: i.prioridad ?? "media", dueDate: checkDate(i.fecha_limite), notes: i.notas ?? null,
-      }, SOURCE));
+      };
+      const v = activityInput.safeParse(input);
+      if (!v.success) return fail(v.error.issues[0].message);
+      // Si se solapa con algo, no se crea sin preguntar.
+      if (!allDay && date && start != null) {
+        const clash = await overlaps(userId, date, start, input.durationMin ?? 60);
+        if (clash.length) return propose(ctx, "crear_actividad", { activity: input }, `Crear «${i.titulo}» el ${dayText(date)} a las ${hhmm(start)}, aunque se solapa con ${clash.join(", ")}`);
+      }
+      return changed(await createActivity(userId, input, SOURCE));
     },
   }),
   def({
-    name: "crear_actividad_repetida", kind: "cambiar",
-    description: "Crea una actividad que se repite cada semana (p. ej. clases, entreno los lunes y miércoles).",
+    name: "crear_actividad_repetida", kind: "confirmar",
+    description: "Propone una actividad que se repite cada semana (p. ej. entreno los lunes y miércoles). Como cambia el horario de muchas semanas, la persona tiene que confirmarlo.",
     input: z.object({
       titulo: z.string(), categoria: z.string(), dias_semana: z.array(z.number().int().min(0).max(6)).min(1).describe("0 = lunes … 6 = domingo"),
       hora: hora("Hora de inicio"), duracion_min: z.number().int().min(5).max(16 * 60), desde: fecha("Primer día").optional(), hasta: fecha("Último día").optional(),
       asignatura: z.string().optional(), notas: z.string().optional(),
     }),
-    run: async ({ userId, today }, i) => changed(await createSeries(userId, {
-      title: i.titulo, categoryId: await categoryId(userId, i.categoria), subjectId: await subjectId(userId, i.asignatura),
-      weekdays: i.dias_semana, startMin: parseHour(i.hora) ?? fail("Indica la hora."), durationMin: i.duracion_min,
-      startsOn: checkDate(i.desde) ?? today, endsOn: checkDate(i.hasta), notes: i.notas ?? null,
-    }, SOURCE)),
+    run: async (ctx, i) => {
+      const input: SeriesInput = {
+        title: i.titulo, categoryId: await categoryId(ctx.userId, i.categoria), subjectId: await subjectId(ctx.userId, i.asignatura),
+        weekdays: i.dias_semana, startMin: parseHour(i.hora) ?? fail("Indica la hora."), durationMin: i.duracion_min,
+        startsOn: checkDate(i.desde) ?? ctx.today, endsOn: checkDate(i.hasta), notes: i.notas ?? null,
+      };
+      const v = seriesInput.safeParse(input);
+      if (!v.success) return fail(v.error.issues[0].message);
+      const s = v.data;
+      const days = s.weekdays.map((d) => DOW_LONG[d]);
+      const list = days.length > 1 ? `${days.slice(0, -1).join(", ")} y ${days[days.length - 1]}` : days[0];
+      return propose(ctx, "crear_actividad_repetida", { series: input },
+        `Crear «${s.title}» cada ${list} de ${hhmm(s.startMin)} a ${hhmm(s.startMin + s.durationMin)}, desde el ${dayText(s.startsOn)}${s.endsOn ? ` hasta el ${dayText(s.endsOn)}` : ""}`);
+    },
   }),
   def({
     name: "mover_actividad", kind: "cambiar",
@@ -355,18 +380,29 @@ const TOOLS: Def[] = [
       id: z.string().describe("Id de la agenda"), fecha: fecha("Nuevo día").optional(), hora: hora("Nueva hora").optional(),
       duracion_min: z.number().int().min(5).max(16 * 60).optional(), titulo: z.string().optional(), alcance: z.enum(["solo_este", "este_y_siguientes"]).optional(),
     }),
-    run: async ({ userId }, i) => {
+    run: async (ctx, i) => {
+      const { userId } = ctx;
       const t = await describeTarget(userId, i.id);
       const date = checkDate(i.fecha) ?? undefined, startMin = parseHour(i.hora) ?? undefined;
+      const what = [date && `al ${dayText(date)}`, startMin != null && `a las ${hhmm(startMin)}`, i.duracion_min && `con ${durationLabel(i.duracion_min)}`, i.titulo && `con el título «${i.titulo}»`].filter(Boolean).join(" ");
+      if (!what) fail("Indica qué hay que cambiar: día, hora, duración o título.");
       if (t.series) {
-        return changed(await editOccurrence(userId, {
-          seriesId: t.series.id, originalDate: t.date!, scope: i.alcance === "este_y_siguientes" ? "future" : "one",
-          changes: { date, startMin, durationMin: i.duracion_min, title: i.titulo },
-        }, SOURCE));
+        const input = { seriesId: t.series.id, originalDate: t.date!, scope: i.alcance === "este_y_siguientes" ? "future" as const : "one" as const, changes: { date, startMin, durationMin: i.duracion_min, title: i.titulo } };
+        if (input.scope === "future") return propose(ctx, "mover_actividad", input, `Cambiar «${t.title}» ${what}, desde el ${dayText(t.date!)} en adelante`);
+        const cur = (await getOccurrences(userId, addDays(t.date!, -14), addDays(t.date!, 14))).find((o) => o.key === i.id);
+        const d = date ?? cur?.date ?? t.date!, st = startMin ?? cur?.startMin ?? t.series.startMin, du = i.duracion_min ?? cur?.durationMin ?? t.series.durationMin;
+        const clash = (date || startMin != null || i.duracion_min) ? await overlaps(userId, d, st, du, i.id) : [];
+        if (clash.length) return propose(ctx, "mover_actividad", input, `Cambiar «${t.title}» del ${dayText(t.date!)} ${what}, aunque se solapa con ${clash.join(", ")}`);
+        return changed(await editOccurrence(userId, input, SOURCE));
       }
       const a = t.activity!;
-      const patch: Parameters<typeof updateActivity>[2] = { date, durationMin: i.duracion_min, title: i.titulo };
+      const patch: ActivityPatch = { date, durationMin: i.duracion_min, title: i.titulo };
       if (!a.allDay) patch.startMin = startMin ?? (date && a.startMin == null ? fail("Indica también la hora.") : undefined);
+      const d = date ?? a.date, st = patch.startMin ?? a.startMin, du = i.duracion_min ?? a.durationMin;
+      if (!a.allDay && d && st != null && (date || startMin != null || i.duracion_min)) {
+        const clash = await overlaps(userId, d, st, du, a.id);
+        if (clash.length) return propose(ctx, "mover_actividad", { activityId: a.id, patch }, `Cambiar «${a.title}» ${what}, aunque se solapa con ${clash.join(", ")}`);
+      }
       return changed(await updateActivity(userId, a.id, patch, SOURCE));
     },
   }),
@@ -520,6 +556,11 @@ export async function executeConfirmed(userId: string, tool: string, input: Reco
     case "marcar_festivo": return markHoliday(userId, s("date"), s("name"), SOURCE);
     case "reorganizar_semana": return applyPlan(userId, (input.placements ?? []) as Parameters<typeof applyPlan>[1], SOURCE);
     case "eliminar_objetivo": return deleteGoal(userId, s("id"), SOURCE);
+    case "crear_actividad": return createActivity(userId, input.activity as ActivityInput, SOURCE);
+    case "crear_actividad_repetida": return createSeries(userId, input.series as SeriesInput, SOURCE);
+    case "mover_actividad":
+      if (input.activityId) return updateActivity(userId, s("activityId"), input.patch as ActivityPatch, SOURCE);
+      return editOccurrence(userId, input as Parameters<typeof editOccurrence>[1], SOURCE);
     default: return { ok: false, error: "Acción desconocida." };
   }
 }
