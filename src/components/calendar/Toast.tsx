@@ -26,11 +26,13 @@ export function Toast({ toast, onClose, onUndo, busy, inline = false }: {
       <div className="min-w-0 flex-1">
         <p>{toast.message}</p>
         {toast.kind === "ok" && toast.conflicts.length > 0 && (
-          <ul className="mt-1.5 flex flex-col gap-0.5 text-amber-200">
-            {toast.conflicts.map((c, i) => (
+          <ul className="mt-1.5 flex max-h-[35dvh] flex-col gap-0.5 overflow-y-auto text-amber-200">
+            {toast.conflicts.slice(0, 3).map((c, i) => (
               <li key={i} className="flex gap-1.5"><AlertTriangle size={14} className="mt-0.5 flex-none" aria-hidden />
-                «{c.with}» se solapa con «{c.title}» ({longDate(c.date).toLowerCase()}, {formatMinutes(c.startMin)}–{formatMinutes(c.startMin + c.durationMin)}). No se ha movido nada: decide tú cuál cambiar.</li>
+                «{c.with}» se solapa con «{c.title}» ({longDate(c.date).toLowerCase()}, {formatMinutes(c.startMin)}–{formatMinutes(c.startMin + c.durationMin)}).</li>
             ))}
+            {toast.conflicts.length > 3 && <li className="pl-5">Y {toast.conflicts.length - 3} {toast.conflicts.length - 3 === 1 ? "solape más" : "solapes más"} (los verás marcados en el calendario).</li>}
+            <li className="pl-5 text-amber-100/90">No se ha movido nada: decide tú cuál cambiar.</li>
           </ul>
         )}
       </div>

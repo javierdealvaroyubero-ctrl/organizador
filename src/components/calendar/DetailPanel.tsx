@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { ConfirmButton, Shell } from "../Panel";
-import { AlertTriangle, Lock, RotateCcw } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, Dumbbell, Lock, RotateCcw } from "lucide-react";
 import clsx from "clsx";
 import { DOW_SHORT, formatMinutes, longDate } from "@/lib/dates";
 import { durationLabel, DURATIONS, parseTime, timeValue } from "@/lib/time";
@@ -112,6 +113,11 @@ export function OccurrencePanel({ occ, all, categories, subjects, prefs, meta, s
         </div>
       </div>
 
+      {cat?.key === "entreno" && !occ.cancelled && (
+        <Link className="btn self-start" href={`/entrenamientos?tab=registrar&occ=${encodeURIComponent(occ.key)}&fecha=${occ.date}`}>
+          <Dumbbell size={15} aria-hidden />Registrar entrenamiento
+        </Link>
+      )}
       {occ.cancelled && (
         <div className="flex flex-col gap-2 rounded-xl bg-[#f4f4f6] p-3 text-sm">
           <p><strong>Cancelada solo este día.</strong> {occ.cancelReason}</p>

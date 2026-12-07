@@ -10,7 +10,12 @@ const NAMED = {
   source: () => "F1", basedOn: () => "F1", statement: (i) => `Enunciado del ejercicio de prueba ${i + 1}`, hint: () => "Pista de prueba",
   solution: () => "Solución paso a paso de prueba", feedback: () => "Bien razonado.", correctAnswer: () => "La respuesta correcta de prueba",
   verdict: () => "parcialmente correcta",
+  // Entrenamientos
+  start: () => "18:00", sport: () => "Gimnasio", routine: () => "", exercise: (i) => ["Press banca", "Sentadilla", "Ejercicio inventado de prueba"][i],
+  name: (i) => `Rutina de prueba ${i + 1}`, details: () => "Calienta 10 minutos y trabaja con buena técnica.",
+  advice: () => "Sube el peso cuando completes todas las repeticiones.", summary: () => "Plan equilibrado con descanso entre sesiones intensas.",
 };
+const INTS = { weekday: (i) => i, durationMin: () => 60, sets: () => 3, repsMin: () => 8, repsMax: () => 12, restSec: () => 90 };
 function sample(schema, name = "", i = 0) {
   if (!schema) return null;
   if (schema.anyOf) return sample(schema.anyOf[0], name, i);
@@ -22,7 +27,7 @@ function sample(schema, name = "", i = 0) {
       if (name === "optionNotes") return ["Correcta: lo dicen tus apuntes.", "Incorrecta.", "Incorrecta.", "Incorrecta."];
       if (name === "mistakes") return ["Un error de prueba"];
       return [0, 1, 2].map((j) => sample(schema.items, name.replace(/s$/, ""), j));
-    case "integer": return name === "index" ? i : name === "correctIndex" ? 0 : 1;
+    case "integer": return INTS[name] ? INTS[name](i) : name === "index" ? i : name === "correctIndex" ? 0 : 1;
     case "number": return name === "score" ? 1 : 1;
     case "boolean": return false;
     case "string": return NAMED[name] ? NAMED[name](i) : "Texto de prueba";

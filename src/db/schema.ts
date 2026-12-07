@@ -73,6 +73,9 @@ export const recurringSeries = pgTable("recurring_series", {
   endsOn: date("ends_on"),
   locked: boolean("locked").notNull().default(false), // p. ej. clases: no se arrastran
   notes: text("notes"),
+  /** Entrenamiento: deporte y rutina de gimnasio que se hacen en esta actividad */
+  sportId: uuid("sport_id").references((): AnyPgColumn => sports.id, { onDelete: "set null" }),
+  routineId: uuid("routine_id").references((): AnyPgColumn => routines.id, { onDelete: "set null" }),
   isDemo: boolean("is_demo").notNull().default(false),
 }, (t) => [index().on(t.userId)]);
 
@@ -118,6 +121,9 @@ export const activities = pgTable("activities", {
   notes: text("notes"),
   /** Objetivo al que contribuye (opcional) */
   goalId: uuid("goal_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
+  /** Entrenamiento: deporte y rutina de gimnasio que se hacen en esta actividad */
+  sportId: uuid("sport_id").references((): AnyPgColumn => sports.id, { onDelete: "set null" }),
+  routineId: uuid("routine_id").references((): AnyPgColumn => routines.id, { onDelete: "set null" }),
   isDemo: boolean("is_demo").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index().on(t.userId, t.date)]);
@@ -270,6 +276,119 @@ export const conversations = pgTable("conversations", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index().on(t.userId, t.scope, t.updatedAt)]);
+
+// ---------- Entrenamientos (Fase 5) ----------
+
+/** Métrica propia de un deporte (p. ej. distancia en km al correr). */
+export type SportMetric = { key: string; label: string; unit: string };
+
+/**
+ * Deportes que practica la persona, con su perfil (lo usa la IA para planificar).
+ * kind: gimnasio (rutinas con ejercicios, series, repeticiones y pesos) u otro (métricas propias).
+ */
+export const sports = pgTable("sports", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  kind: text("kind").notNull().default("otro"),
+  /** principiante | intermedio | avanzado | competicion */
+  level: text("level").notNull().default("principiante"),
+  goal: text("goal"),
+  daysPerWeek: integer("days_per_week"),
+  minutesPerSession: integer("minutes_per_session"),
+  experience: text("experience"),
+  preferences: text("preferences"),
+  limitations: text("limitations"),
+  metrics: jsonb("metrics").$type<SportMetric[]>().notNull().default([]),
+  color: text("color").notNull().default("#10B981"),
+  isDemo: boolean("is_demo").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index().on(t.userId)]);
+
+/** Ejercicios de gimnasio de la persona, con su grupo muscular y su marca objetivo (opcional). */
+export const exercises = pgTable("exercises", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  muscleGroup: text("muscle_group").notNull(),
+  equipment: text("equipment"),
+  notes: text("notes"),
+  targetKg: numeric("target_kg"),
+  targetReps: integer("target_reps"),
+  isDemo: boolean("is_demo").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [unique().on(t.userId, t.name)]);
+
+/** Rutinas de gimnasio (p. ej. «Torso A»). Su horario en el calendario son series con routineId. */
+export const routines = pgTable("routines", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  sportId: uuid("sport_id").notNull().references(() => sports.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  notes: text("notes"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  isDemo: boolean("is_demo").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index().on(t.userId)]);
+
+export const routineExercises = pgTable("routine_exercises", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  routineId: uuid("routine_id").notNull().references(() => routines.id, { onDelete: "cascade" }),
+  exerciseId: uuid("exercise_id").notNull().references(() => exercises.id, { onDelete: "cascade" }),
+  sortOrder: integer("sort_order").notNull().default(0),
+  sets: integer("sets").notNull().default(3),
+  repsMin: integer("reps_min").notNull().default(8),
+  repsMax: integer("reps_max").notNull().default(12),
+  weightKg: numeric("weight_kg"),
+  restSec: integer("rest_sec").notNull().default(90),
+  notes: text("notes"),
+}, (t) => [index().on(t.routineId)]);
+
+/**
+ * Sesiones de entrenamiento registradas (de cualquier deporte).
+ * occurrenceKey: la actividad del calendario de la que viene (se marca como hecha), si la hay.
+ */
+export const workoutSessions = pgTable("workout_sessions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  sportId: uuid("sport_id").notNull().references(() => sports.id, { onDelete: "cascade" }),
+  routineId: uuid("routine_id").references(() => routines.id, { onDelete: "set null" }),
+  date: date("date").notNull(),
+  startMin: integer("start_min"),
+  durationMin: integer("duration_min").notNull(),
+  occurrenceKey: text("occurrence_key"),
+  /** Esfuerzo percibido del 1 al 10 */
+  effort: integer("effort"),
+  notes: text("notes"),
+  /** Valores de las métricas del deporte: { distancia: 5.2, tiempo: 28 } */
+  metrics: jsonb("metrics").$type<Record<string, number>>().notNull().default({}),
+  isDemo: boolean("is_demo").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index().on(t.userId, t.date)]);
+
+/** Series hechas en una sesión de gimnasio. */
+export const sessionSets = pgTable("session_sets", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  sessionId: uuid("session_id").notNull().references(() => workoutSessions.id, { onDelete: "cascade" }),
+  exerciseId: uuid("exercise_id").notNull().references(() => exercises.id, { onDelete: "cascade" }),
+  idx: integer("idx").notNull(),
+  reps: integer("reps").notNull(),
+  weightKg: numeric("weight_kg"),
+  restSec: integer("rest_sec"),
+}, (t) => [index().on(t.sessionId), index().on(t.exerciseId)]);
+
+/** Planes y rutinas propuestos por la IA (se guardan para revisarlos antes de aplicarlos). */
+export const trainingPlans = pgTable("training_plans", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  /** plan (semana con todos los deportes) | rutina (rutinas de gimnasio) */
+  kind: text("kind").notNull(),
+  title: text("title").notNull(),
+  params: jsonb("params").notNull().default({}),
+  content: jsonb("content").notNull(),
+  appliedAt: timestamp("applied_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index().on(t.userId, t.createdAt)]);
 
 /**
  * Registro de cambios: guarda cómo estaban las filas antes de cada cambio para poder deshacerlo.

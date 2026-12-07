@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getOccurrences } from "./data";
+import { getLooseSessions } from "./training-data";
 import { computeProgress, periodEndOf, type GoalFacts, type GoalProgress } from "./goals";
 
 const { goals, tasks, activities } = schema;
@@ -17,7 +18,7 @@ export async function loadGoalFacts(userId: string, from: string, to: string): P
     db.select({ id: activities.id, goalId: activities.goalId }).from(activities).where(and(eq(activities.userId, userId), isNotNull(activities.goalId))),
   ]);
   const goalOf = new Map(linkedActs.map((a) => [a.id, a.goalId]));
-  const extra = await loadExtraSessions();
+  const extra = await getLooseSessions(userId, from, to);
   return {
     completed: occ.filter((o) => o.done && !o.cancelled).map((o) => ({
       date: o.date, durationMin: o.durationMin, categoryId: o.categoryId, subjectId: o.subjectId,
@@ -26,11 +27,6 @@ export async function loadGoalFacts(userId: string, from: string, to: string): P
     tasks: linkedTasks.map((t) => ({ goalId: t.goalId!, done: t.done })),
     extraSessions: extra,
   };
-}
-
-/** Entrenamientos registrados que no están en el calendario (sesiones sueltas de la sección Entrenamientos). */
-async function loadExtraSessions(): Promise<NonNullable<GoalFacts["extraSessions"]>> {
-  return [];
 }
 
 export async function getAllGoals(userId: string) {

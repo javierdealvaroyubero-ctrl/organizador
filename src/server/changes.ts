@@ -21,6 +21,12 @@ const TABLES = {
   subjects: schema.subjects,
   topics: schema.topics,
   examTopics: schema.examTopics,
+  sports: schema.sports,
+  exercises: schema.exercises,
+  routines: schema.routines,
+  routineExercises: schema.routineExercises,
+  workoutSessions: schema.workoutSessions,
+  sessionSets: schema.sessionSets,
 } as const;
 export type TableName = keyof typeof TABLES;
 

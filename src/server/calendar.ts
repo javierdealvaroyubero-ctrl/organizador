@@ -340,7 +340,7 @@ export async function editOccurrence(
       await rec.tx.update(recurringSeries).set({ ...rule, startsOn: split < s.startsOn ? split : s.startsOn }).where(eq(recurringSeries.id, s.id));
     } else {
       await rec.tx.update(recurringSeries).set({ endsOn: addDays(split, -1) }).where(eq(recurringSeries.id, s.id));
-      const [n] = await rec.tx.insert(recurringSeries).values({ ...rule, userId, startsOn: split, isDemo: s.isDemo }).returning({ id: recurringSeries.id });
+      const [n] = await rec.tx.insert(recurringSeries).values({ ...rule, userId, startsOn: split, isDemo: s.isDemo, sportId: s.sportId, routineId: s.routineId }).returning({ id: recurringSeries.id });
       rec.created("recurringSeries", { id: n.id });
       targetId = n.id;
     }
