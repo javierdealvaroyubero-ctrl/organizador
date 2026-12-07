@@ -1,6 +1,9 @@
 import {
-  pgTable, uuid, text, integer, boolean, date, timestamp, pgEnum, unique, numeric, index, jsonb, type AnyPgColumn,
+  pgTable, uuid, text, integer, boolean, date, timestamp, pgEnum, unique, numeric, index, jsonb, customType, type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
 /**
  * Modelo de datos.
@@ -26,6 +29,8 @@ export const preferences = pgTable("preferences", {
   breakMin: integer("break_min").notNull().default(15),
   /** Máximo de tiempo planificado automáticamente por día */
   maxPlannedMinPerDay: integer("max_planned_min_per_day").notNull().default(240),
+  /** Modelo de IA elegido en Configuración */
+  aiModel: text("ai_model").notNull().default("claude-opus-5-5"),
 });
 
 /** Franjas en las que el usuario está disponible para que el planificador coloque actividades. */
@@ -129,6 +134,8 @@ export const tasks = pgTable("tasks", {
   activityId: uuid("activity_id").references(() => activities.id, { onDelete: "set null" }),
   /** Objetivo del que es una acción concreta (opcional) */
   goalId: uuid("goal_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
+  /** Asignatura (deberes, trabajos…) */
+  subjectId: uuid("subject_id").references(() => subjects.id, { onDelete: "set null" }),
   notes: text("notes"),
   isDemo: boolean("is_demo").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -177,6 +184,92 @@ export const goalReviews = pgTable("goal_reviews", {
   notes: text("notes").notNull().default(""),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [unique().on(t.userId, t.weekStart)]);
+
+// ---------- Estudios (Fase 4) ----------
+
+/** Temas y unidades de una asignatura. */
+export const topics = pgTable("topics", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  subjectId: uuid("subject_id").notNull().references(() => subjects.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  notes: text("notes"),
+  isDemo: boolean("is_demo").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index().on(t.subjectId)]);
+
+/** Temario de un examen. El examen es una actividad del calendario (categoría «Examen»). */
+export const examTopics = pgTable("exam_topics", {
+  activityId: uuid("activity_id").notNull().references(() => activities.id, { onDelete: "cascade" }),
+  topicId: uuid("topic_id").notNull().references(() => topics.id, { onDelete: "cascade" }),
+}, (t) => [unique().on(t.activityId, t.topicId)]);
+
+/** Material de estudio subido (PDF, Word, texto, fotos de apuntes o ejercicios). El texto extraído alimenta la IA. */
+export const materials = pgTable("materials", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  subjectId: uuid("subject_id").notNull().references(() => subjects.id, { onDelete: "cascade" }),
+  topicId: uuid("topic_id").references(() => topics.id, { onDelete: "set null" }),
+  title: text("title").notNull(),
+  /** pdf | documento | texto | imagen */
+  kind: text("kind").notNull(),
+  mimeType: text("mime_type").notNull(),
+  sizeBytes: integer("size_bytes").notNull().default(0),
+  /** Dónde está el archivo original (almacenamiento de Supabase o disco local) */
+  storagePath: text("storage_path"),
+  /** listo | pendiente (falta la IA para leerlo) | sin_texto | error */
+  textStatus: text("text_status").notNull().default("pendiente"),
+  textChars: integer("text_chars").notNull().default(0),
+  pages: integer("pages"),
+  error: text("error"),
+  isDemo: boolean("is_demo").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index().on(t.userId, t.subjectId)]);
+
+/** Fragmentos del texto de cada material, con índice de búsqueda en español (para citar de dónde sale cada respuesta). */
+export const materialChunks = pgTable("material_chunks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  materialId: uuid("material_id").notNull().references(() => materials.id, { onDelete: "cascade" }),
+  idx: integer("idx").notNull(),
+  content: text("content").notNull(),
+  tsv: tsvector("tsv").generatedAlwaysAs(sql`to_tsvector('spanish', coalesce(content, ''))`),
+}, (t) => [index().on(t.materialId, t.idx), index("material_chunks_tsv_idx").using("gin", t.tsv)]);
+
+/** Resultados de las herramientas de IA (resúmenes, tests, ejercicios, exámenes…) y sus correcciones: el historial de estudio. */
+export const studyItems = pgTable("study_items", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  subjectId: uuid("subject_id").notNull().references(() => subjects.id, { onDelete: "cascade" }),
+  topicIds: uuid("topic_ids").array().notNull().default(sql`'{}'::uuid[]`),
+  /** resumen | test | ejercicios | explicacion | examen | correccion */
+  kind: text("kind").notNull(),
+  title: text("title").notNull(),
+  params: jsonb("params").notNull().default({}),
+  content: jsonb("content").notNull(),
+  /** Respuestas y corrección (tests y exámenes) */
+  result: jsonb("result"),
+  /** Nota sobre 10 */
+  score: numeric("score"),
+  sources: jsonb("sources").notNull().default([]),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+}, (t) => [index().on(t.userId, t.subjectId, t.createdAt)]);
+
+/** Conversaciones con la IA: chat de estudio (por asignatura) y asistente general. */
+export const conversations = pgTable("conversations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  /** estudio | asistente */
+  scope: text("scope").notNull(),
+  subjectId: uuid("subject_id").references(() => subjects.id, { onDelete: "cascade" }),
+  title: text("title").notNull().default("Conversación"),
+  /** Mensajes completos tal como los devuelve la IA (solo se añaden, nunca se reescriben) */
+  messages: jsonb("messages").notNull().default([]),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index().on(t.userId, t.scope, t.updatedAt)]);
 
 /**
  * Registro de cambios: guarda cómo estaban las filas antes de cada cambio para poder deshacerlo.

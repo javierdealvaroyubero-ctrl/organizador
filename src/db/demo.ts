@@ -3,9 +3,23 @@ import { and, eq } from "drizzle-orm";
 import { db, schema } from "./index";
 import { addDays, startOfWeek } from "@/lib/dates";
 import { canContain } from "@/lib/goals";
+import { chunkText } from "@/server/study/extract";
 import { cancelClassesOn, holidayMap } from "@/server/holidays";
 
-const { categories, subjects, recurringSeries, seriesExceptions, activities, tasks, goals } = schema;
+const { categories, subjects, recurringSeries, seriesExceptions, activities, tasks, goals, topics, examTopics, materials, materialChunks } = schema;
+
+const DEMO_NOTES = `La Reconquista
+
+La Reconquista es el proceso histórico por el que los reinos cristianos de la península ibérica ocuparon los territorios de al-Ándalus. Se suele considerar que comienza con la batalla de Covadonga (722), cuando don Pelayo venció a un destacamento musulmán en Asturias, y termina con la toma de Granada por los Reyes Católicos en 1492.
+
+Etapas principales
+1. Siglos VIII-X: formación de los primeros núcleos cristianos (reino de Asturias, condados pirenaicos). La frontera se sitúa en el valle del Duero.
+2. Siglo XI: la desintegración del califato de Córdoba (1031) da lugar a los reinos de taifas, que pagan parias a los cristianos. Alfonso VI conquista Toledo en 1085.
+3. Siglos XII-XIII: almorávides y almohades frenan el avance cristiano, hasta la batalla de las Navas de Tolosa (1212), que abre el valle del Guadalquivir. Fernando III conquista Córdoba (1236) y Sevilla (1248); Jaime I, Mallorca y Valencia.
+4. Siglos XIV-XV: solo queda el reino nazarí de Granada, que se rinde el 2 de enero de 1492.
+
+Repoblación
+Los territorios conquistados se repoblaron con distintos sistemas: presura (Duero), concejos con fueros (entre el Duero y el Tajo), órdenes militares (La Mancha y Extremadura) y repartimientos (Andalucía, Murcia y Valencia).`;
 
 /**
  * Datos de demostración. Todo lleva is_demo = true y se borra con removeDemoData(),
@@ -58,6 +72,19 @@ export async function loadDemoData(userId: string, today: string) {
       userId, title: a.title, categoryId: cat(a.cat), subjectId: a.subj ? sid(a.subj) : null,
       kind: a.kind as "puntual" | "planificable", date: a.date, startMin: a.startMin, durationMin: a.durationMin, isDemo: true,
     }))).returning();
+
+    // Temas, temario del examen y apuntes de ejemplo (para probar las herramientas de estudio con IA).
+    const tps = await tx.insert(topics).values([
+      ["Historia", "Tema 4: Al-Ándalus"], ["Historia", "Tema 5: Los reinos cristianos"], ["Historia", "Tema 6: La Reconquista"],
+      ["Matemáticas", "Trigonometría"], ["Matemáticas", "Derivadas"],
+    ].map(([subj, name], i) => ({ userId, subjectId: sid(subj), name, sortOrder: i, isDemo: true }))).returning();
+    await tx.insert(examTopics).values(tps.filter((t) => t.subjectId === sid("Historia")).map((t) => ({ activityId: acts[4].id, topicId: t.id })));
+    const notes = DEMO_NOTES;
+    const [mat] = await tx.insert(materials).values({
+      userId, subjectId: sid("Historia"), topicId: tps[2].id, title: "Apuntes: la Reconquista", kind: "texto", mimeType: "text/plain",
+      sizeBytes: notes.length, textStatus: "listo", textChars: notes.length, isDemo: true,
+    }).returning();
+    await tx.insert(materialChunks).values(chunkText(notes).map((content, idx) => ({ userId, materialId: mat.id, idx, content })));
 
     // El examen sustituye a la clase de Historia del viernes: excepción solo para ese día.
     const histFri = series.find((s) => s.weekdays.includes(4) && s.title === "Historia")!;

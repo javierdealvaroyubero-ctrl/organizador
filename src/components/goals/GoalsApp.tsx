@@ -24,7 +24,7 @@ export function GoalsApp({ view, anchor, today, picked, all, options, tasks, act
   const { run, undo, toast, setToast, busy } = useCalendarMutation();
   const [openId, setOpenId] = useState<string | null>(initialOpen);
   const [form, setForm] = useState<{ draft?: GoalDraft; edit?: GoalItem } | null>(null);
-  useEffect(() => setOpenId(initialOpen), [initialOpen]);
+  useEffect(() => { setOpenId(initialOpen); }, [initialOpen]);
   const open = openId ? all.find((g) => g.id === openId) : undefined;
   const close = useCallback(() => setOpenId(null), []);
   const href = (v: GoalsView, f: string) => `/objetivos?vista=${v}&fecha=${f}`;

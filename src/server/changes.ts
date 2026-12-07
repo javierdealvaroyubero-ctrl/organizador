@@ -18,10 +18,13 @@ const TABLES = {
   seriesCompletions: schema.seriesCompletions,
   tasks: schema.tasks,
   goals: schema.goals,
+  subjects: schema.subjects,
+  topics: schema.topics,
+  examTopics: schema.examTopics,
 } as const;
 export type TableName = keyof typeof TABLES;
 
-/** Clave de una fila: { id } o, en completions (sin id), { seriesId, originalDate }. */
+/** Clave de una fila: { id } o, en tablas sin id, sus columnas únicas ({ seriesId, originalDate }, { activityId, topicId }). */
 export type Entry = { table: TableName; key: Record<string, string>; before: Row | null };
 
 const TIMESTAMPS = ["createdAt", "doneAt"];

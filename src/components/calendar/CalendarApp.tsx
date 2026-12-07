@@ -54,7 +54,7 @@ export function CalendarApp(props: {
   const [moves, setMoves] = useState<Record<string, { date: string; startMin: number; durationMin: number }>>({});
 
   // Los movimientos se ven al instante; cuando llegan los datos nuevos del servidor se descartan.
-  useEffect(() => setMoves({}), [props.occurrences]);
+  useEffect(() => { setMoves({}); }, [props.occurrences]);
   const occurrences = useMemo(
     () => props.occurrences.map((o) => (moves[o.key] ? { ...o, ...moves[o.key] } : o)),
     [props.occurrences, moves],

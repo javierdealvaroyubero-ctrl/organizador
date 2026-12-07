@@ -31,8 +31,8 @@ export function CheckBox({ checked, onClick, label }: { checked: boolean; onClic
   );
 }
 
-export function QuickAddTask({ activityId, goalId, dueDate, label = "Nueva tarea", placeholder = "Añadir una tarea rápida y pulsar Intro" }: {
-  activityId?: string; goalId?: string; dueDate?: string; label?: string; placeholder?: string;
+export function QuickAddTask({ activityId, goalId, subjectId, dueDate, label = "Nueva tarea", placeholder = "Añadir una tarea rápida y pulsar Intro" }: {
+  activityId?: string; goalId?: string; subjectId?: string; dueDate?: string; label?: string; placeholder?: string;
 } = {}) {
   const [title, setTitle] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -43,7 +43,7 @@ export function QuickAddTask({ activityId, goalId, dueDate, label = "Nueva tarea
     e.preventDefault();
     setPending(true);
     try {
-      const r = await addTask({ title, activityId, goalId, dueDate });
+      const r = await addTask({ title, activityId, goalId, subjectId, dueDate });
       if (r.ok) { setTitle(""); setMsg({ ok: true, text: r.message ?? "Hecho." }); settle(); }
       else setMsg({ ok: false, text: r.error });
     } catch { setMsg({ ok: false, text: "No se ha podido guardar. Revisa la conexión e inténtalo de nuevo." }); }
@@ -67,7 +67,7 @@ export function TaskList({ tasks, today, empty = "Sin tareas. Añade una arriba.
   const [open, setOpen] = useState<string | null>(null);
   const settle = useSettle();
   const { run, undo, toast, setToast, busy } = useCalendarMutation();
-  useEffect(() => setItems(tasks), [tasks]);
+  useEffect(() => { setItems(tasks); }, [tasks]);
   if (!items.length) return <p className="text-sm text-muted">{empty}</p>;
   const toggle = async (t: Task) => {
     setItems((s) => s.map((x) => (x.id === t.id ? { ...x, done: !t.done } : x))); // se ve al instante

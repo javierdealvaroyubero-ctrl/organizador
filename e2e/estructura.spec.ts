@@ -44,8 +44,11 @@ test("una tarea creada sigue ahí al recargar y al completarla", async ({ page }
   await expect(page.getByText("Tarea añadida.")).toBeVisible();
   await page.reload();
   await expect(page.getByText(title)).toBeVisible();
+  // La casilla cambia al instante; se espera a que el servidor confirme el guardado antes de recargar.
+  const saved = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/"));
   await page.getByRole("checkbox", { name: `Completar «${title}»` }).click();
   await expect(page.getByRole("checkbox", { name: `Marcar «${title}» como pendiente` })).toBeVisible();
+  await saved;
   await page.reload();
   await expect(page.getByRole("checkbox", { name: `Marcar «${title}» como pendiente` })).toBeChecked();
 });

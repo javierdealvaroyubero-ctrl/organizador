@@ -21,6 +21,7 @@ export const taskInput = z.object({
   dueDate: isoDate.nullable().optional(),
   activityId: z.uuid("Actividad no válida.").nullable().optional(),
   goalId: z.uuid("Objetivo no válido.").nullable().optional(),
+  subjectId: z.uuid("Asignatura no válida.").nullable().optional(),
   notes: z.string().trim().max(2000, "Las notas son demasiado largas.").nullable().optional(),
 });
 export type TaskInput = z.input<typeof taskInput>;
@@ -47,7 +48,7 @@ export async function createTask(userId: string, input: TaskInput, source = "usu
   if (!p.success) return fail(p.error.issues[0].message);
   return run(userId, source, async (rec) => {
     const t = p.data;
-    await checkRefs(rec.tx, userId, null, null, t.goalId);
+    await checkRefs(rec.tx, userId, null, t.subjectId, t.goalId);
     let due = t.dueDate === undefined ? todayISO() : t.dueDate;
     if (t.activityId) {
       const [a] = await rec.tx.select({ date: activities.date }).from(activities).where(and(eq(activities.id, t.activityId), eq(activities.userId, userId)));
@@ -55,7 +56,7 @@ export async function createTask(userId: string, input: TaskInput, source = "usu
       if (t.dueDate === undefined) due = a.date ?? due;
     }
     const [row] = await rec.tx.insert(tasks).values({
-      userId, title: t.title, priority: t.priority, dueDate: due, activityId: t.activityId ?? null, goalId: t.goalId ?? null, notes: t.notes || null,
+      userId, title: t.title, priority: t.priority, dueDate: due, activityId: t.activityId ?? null, goalId: t.goalId ?? null, subjectId: t.subjectId ?? null, notes: t.notes || null,
     }).returning();
     rec.created("tasks", { id: row.id });
     return { summary: `Tarea «${row.title}» añadida ${row.dueDate ? "para " : ""}${dayText(row.dueDate)}`, message: "Tarea añadida.", id: row.id, check: [] };
